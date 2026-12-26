@@ -55,3 +55,18 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Local tooling, editors, frontend output, and secrets
+.local/
+.vs/
+.idea/
+*.user
+*.suo
+node_modules/
+dist/
+coverage/
+.env.*
+!.env.example
+*.local
+*.pfx
+*.pem

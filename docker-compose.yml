@@ -1,0 +1,118 @@
+name: orderflow
+
+x-rabbitmq-environment: &rabbitmq-environment
+  RabbitMq__HostName: rabbitmq
+  RabbitMq__Port: "5672"
+  RabbitMq__VirtualHost: ${RABBITMQ_VHOST:-/}
+  RabbitMq__UserName: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+  RabbitMq__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+
+x-api-environment: &api-environment
+  <<: *rabbitmq-environment
+  ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+  ConnectionStrings__Orders: "Server=sqlserver,1433;Database=OrderFlow;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env};Encrypt=true;TrustServerCertificate=true"
+  # Browser requests go through the frontend's same-origin proxy in Compose.
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${SQLSERVER_PORT:-1433}:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.2-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  orders-api:
+    image: orderflow-orders-api:local
+    build:
+      context: .
+      dockerfile: src/OrderFlow.Orders.Api/Dockerfile
+    environment: *api-environment
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    networks: [backend, frontend]
+    depends_on:
+      sqlserver: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  notifications-worker:
+    build:
+      context: .
+      dockerfile: src/OrderFlow.Notifications.Worker/Dockerfile
+    environment:
+      <<: *rabbitmq-environment
+      DOTNET_ENVIRONMENT: Production
+    networks: [backend]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    stop_grace_period: 35s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
+    networks: [frontend]
+    depends_on:
+      orders-api: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Explicit one-shot migration command; excluded from normal startup.
+  orders-migrations:
+    profiles: [tools]
+    image: orderflow-orders-api:local
+    build:
+      context: .
+      dockerfile: src/OrderFlow.Orders.Api/Dockerfile
+    command: ["--migrate"]
+    environment: *api-environment
+    networks: [backend]
+    depends_on:
+      sqlserver: { condition: service_healthy }
+    healthcheck: { disable: true }
+    restart: "no"
+
+volumes:
+  sqlserver-data:
+  rabbitmq-data:
+
+networks:
+  backend:
+    internal: true
+  frontend:

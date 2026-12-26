@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ORDERFLOW_RUN_CONTAINER_TESTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+      - name: Restore
+        run: dotnet restore OrderFlow.slnx --locked-mode
+      - name: Build
+        run: dotnet build OrderFlow.slnx --configuration Release --no-restore
+      - name: Test (including SQL Server and RabbitMQ Testcontainers)
+        run: dotnet test OrderFlow.slnx --configuration Release --no-build --logger trx --results-directory TestResults
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: backend-test-results
+          path: TestResults
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate, build, migrate, and smoke-test Compose
+        shell: bash
+        run: |
+          export MSSQL_SA_PASSWORD="Aa1$(openssl rand -hex 16)"
+          export RABBITMQ_USER="orderflow-ci"
+          export RABBITMQ_PASSWORD="$(openssl rand -hex 24)"
+          docker compose --profile tools config --quiet
+          docker compose build
+          docker compose up -d --wait sqlserver rabbitmq
+          docker compose --profile tools run --rm orders-migrations
+          docker compose up -d --wait --wait-timeout 180
+          curl --fail --retry 5 --retry-delay 2 http://localhost:8080/health/ready
+          curl --fail http://localhost:3000/healthz
+          curl --fail http://localhost:3000/health/ready
+          curl --fail http://localhost:3000/orders
+      - name: Clean up
+        if: always()
+        shell: bash
+        env:
+          # Only used for Compose interpolation during cleanup, never for starting services.
+          MSSQL_SA_PASSWORD: cleanup-placeholder
+          RABBITMQ_USER: cleanup-placeholder
+          RABBITMQ_PASSWORD: cleanup-placeholder
+        run: docker compose --profile tools down --volumes --remove-orphans

@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OrderFlow.Contracts/OrderFlow.Contracts.csproj" />
+    <Project Path="src/OrderFlow.Messaging/OrderFlow.Messaging.csproj" />
+    <Project Path="src/OrderFlow.Orders.Domain/OrderFlow.Orders.Domain.csproj" />
+    <Project Path="src/OrderFlow.Orders.Application/OrderFlow.Orders.Application.csproj" />
+    <Project Path="src/OrderFlow.Orders.Infrastructure/OrderFlow.Orders.Infrastructure.csproj" />
+    <Project Path="src/OrderFlow.Orders.Api/OrderFlow.Orders.Api.csproj" />
+    <Project Path="src/OrderFlow.Notifications.Worker/OrderFlow.Notifications.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OrderFlow.UnitTests/OrderFlow.UnitTests.csproj" />
+    <Project Path="tests/OrderFlow.IntegrationTests/OrderFlow.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

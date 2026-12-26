@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <UserSecretsId>orderflow-notifications-worker-development</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../OrderFlow.Contracts/OrderFlow.Contracts.csproj" />
+    <ProjectReference Include="../OrderFlow.Messaging/OrderFlow.Messaging.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+</Project>

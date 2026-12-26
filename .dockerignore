@@ -1,0 +1,16 @@
+.git
+.local
+.vs
+.idea
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/coverage
+**/TestResults
+**/.env
+**/.env.*
+!**/.env.example
+**/*.user
+**/*.pfx
+**/*.pem
