@@ -18,6 +18,8 @@ OrderFlow is a portfolio platform for distributed, event-driven order processing
 
 The only application metadata endpoint is `GET /api`. The dashboard calls the real readiness endpoint; the Orders, Create Order, and Order Details pages explicitly identify themselves as placeholders.
 
+Local infrastructure verification passed: all **5 Compose services are healthy**, all **3 application Docker images built successfully**, and the initial EF Core migration was applied to SQL Server. Swagger and `GET /api` work, API readiness confirms SQL Server and RabbitMQ are healthy, and the React frontend successfully communicates with the API. All **20 backend tests passed**, including the real Testcontainers infrastructure integration test, with **0 failed and 0 skipped**. See [local verification results](docs/verification.md). GitHub Actions is configured; its run status has not been verified.
+
 ## Technology stack
 
 - Backend: .NET 10 / C#, ASP.NET Core Web API and Worker Service, EF Core, SQL Server 2022, RabbitMQ Client 7, FluentValidation, built-in OpenAPI, and Swagger UI.
@@ -115,6 +117,15 @@ Migrations are an explicit one-shot command using the API image. Normal API star
 | RabbitMQ management | http://localhost:15672 (credentials from `.env`) |
 | SQL Server | localhost,1433 |
 
+If Windows reports a host port conflict, optionally set these overrides in your ignored local `.env`:
+
+```dotenv
+API_PORT=18080
+FRONTEND_PORT=13000
+```
+
+The defaults remain API port **8080** and frontend port **3000**. With these optional overrides, open the frontend at http://localhost:13000 and use http://localhost:18080/api or http://localhost:18080/health/ready for the API. Swagger uses http://localhost:18080/swagger when Development is enabled. Only the published host ports change; container ports and internal service connections stay the same. If the stack is already running, apply the changes with `docker compose up -d --wait --wait-timeout 180`.
+
 All published ports bind to loopback. SQL Server and RabbitMQ use persistent named volumes and a private backend network. The frontend proxies `/api` and `/health/` to the API; nested browser routes fall back to `index.html`. The worker's container readiness marker reflects its broker connection and is removed during graceful shutdown.
 
 Use `docker compose logs -f orders-api notifications-worker` to inspect JSON logs. Stop with `docker compose down`; volumes remain. Changing environment passwords does not rotate credentials already initialized in persistent service data.
@@ -202,7 +213,7 @@ dotnet test OrderFlow.slnx --configuration Release --no-build
 
 Unit tests cover entity invariants, input validation, and project reference boundaries. In-process API tests cover liveness, sanitized readiness failures, ProblemDetails, CORS, and environment-specific OpenAPI exposure. These do not need running infrastructure.
 
-The container test is explicitly skipped by default. With Docker running, opt in to test the real SQL Server migration, persistence and database constraints, shared RabbitMQ connection, and API dependency readiness:
+The container test is opt-in. The successful local verification enabled it and passed all **20 backend tests with 0 failures and 0 skips**. With Docker running, enable it to test the real SQL Server migration, persistence and database constraints, shared RabbitMQ connection, and API dependency readiness:
 
 ```powershell
 $env:ORDERFLOW_RUN_CONTAINER_TESTS = '1'
@@ -222,13 +233,13 @@ npm run build
 
 Frontend tests exercise navigation, health responses, backend unavailability, API response validation, and cancellation-signal forwarding. To extend the UI, add source-owned components with `npx shadcn@latest add <component>`, then review imports and run the checks above.
 
-GitHub Actions runs the backend container tests, frontend checks, and a separate Compose build/migration/smoke-test job. No deployment is configured. See [local verification results and limitations](docs/verification.md) for what was actually run in the initialization environment.
+GitHub Actions is configured to run the backend container tests, frontend checks, and a separate Compose build/migration/smoke-test job. Its run status has not been verified, and no deployment is configured. See [local verification results](docs/verification.md) for the successful local checks.
 
 ## Configuration and next steps
 
 RabbitMQ options validate host, port, vhost, credentials, and connection timeout at startup. The connection is long-lived, supports cancellation and async disposal, and delegates transport recovery to the client. Initial connection failures fail worker startup; container supervision can restart it. Recovery is not a business-message retry policy.
 
-The Compose configuration is for local development: SQL Server Developer edition, a local administrative SQL account, HTTP, and trust of the local SQL certificate. A deployed environment needs a limited database principal, managed secrets, authenticated API access, valid TLS certificates, and deployment-specific ingress configuration. Application images run without root. `.env`, local caches, private key files, build output, and frontend dependencies are excluded from Git and Docker build contexts.
+The Compose configuration is for local development: SQL Server Developer edition, a local administrative SQL account, HTTP, and trust of the local SQL certificate. A deployed environment needs a limited database principal, managed secrets, authenticated API access, valid TLS certificates, and deployment-specific ingress configuration. Application images run without root. `.env`, local caches, private key files, build output, and frontend dependencies are excluded from Git and Docker build contexts. `.env` is ignored by Git and is not tracked; keep credentials private and do not commit it.
 
 Recommended implementation sequence:
 

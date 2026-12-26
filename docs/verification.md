@@ -1,13 +1,13 @@
-# Initialization verification
+# Local verification
 
-This file records verification in the local Windows initialization environment. CI is configured but has not been executed from this workspace.
+This file records the initialization checks and successful follow-up infrastructure verification on Windows. GitHub Actions is configured, but its run status has not been verified.
 
 ## Environment
 
-- .NET SDK 10.0.401, installed .NET runtime 10.0.12; project target remains net10.0.
-- Node 24.13.0, npm 11.6.2.
-- Docker CLI 28.3.3, Compose 2.39.2. Docker's Linux engine named pipe is absent, so container startup is unavailable.
-- The sandbox required network-enabled execution to reach NuGet/npm. Local .NET checks used `--disable-build-servers -m:1` to avoid restricted MSBuild server/process reuse.
+- Initialization toolchain: .NET SDK 10.0.401, installed .NET runtime 10.0.12; project target remains net10.0.
+- Initialization frontend toolchain: Node 24.13.0, npm 11.6.2.
+- Docker CLI 28.3.3, Compose 2.39.2. Local infrastructure verification completed successfully with Linux containers.
+- Initial sandboxed checks required network-enabled execution for NuGet/npm and used `--disable-build-servers -m:1` for .NET. The follow-up backend run enabled the real Testcontainers infrastructure test.
 
 ## Results
 
@@ -17,25 +17,45 @@ This file records verification in the local Windows initialization environment. 
 | Locked NuGet restore | Passed |
 | Direct/transitive NuGet vulnerability audit | No known vulnerable packages reported by the configured sources |
 | Entire .NET solution, Release | Passed, zero warnings/errors |
+| Complete backend suite with container tests enabled | **20 passed, 0 failed, 0 skipped** |
 | Backend unit tests | 12 passed, including project reference boundaries |
 | ASP.NET Core in-process integration tests | 7 passed |
-| Docker infrastructure integration test | 1 explicitly skipped; Docker daemon unavailable |
+| Real Testcontainers infrastructure integration test | 1 passed, including SQL Server migration/persistence, RabbitMQ connection, and API readiness |
+| Application Docker image builds | All 3 passed: Orders API, Notifications Worker, and React frontend |
+| Docker Compose services | All 5 healthy: SQL Server, RabbitMQ, Orders API, Notifications Worker, and frontend |
 | Initial EF migration generation | Passed |
+| Initial EF Core migration application | Successfully applied to SQL Server |
 | EF pending model changes | None |
 | Idempotent migration SQL generation | Passed without connecting to a database |
+| Swagger UI and API metadata | Swagger UI and `GET /api` work |
+| API readiness | `GET /health/ready` confirms SQL Server and RabbitMQ are healthy |
 | Frontend lint | Passed |
 | Clean frontend install (`npm ci`) | Passed |
 | Frontend Prettier check | Passed |
 | Frontend Vitest/React Testing Library | 8 passed |
 | Frontend TypeScript and Vite production build | Passed |
 | npm dependency audit | Zero known vulnerabilities reported |
-| Browser frontend smoke check | Dashboard rendered correctly, unavailable-backend state displayed, Orders/Create Order navigation worked |
-| Compose configuration with temporary process-only validation credentials | Passed, including the tools profile |
+| Browser frontend smoke check | Dashboard rendered correctly and Orders/Create Order navigation worked |
+| React frontend/API communication | Passed; the frontend successfully communicates with the API |
+| Compose configuration | Passed, including the tools profile |
 | Credential signature scan and configuration review | No high-confidence credential signatures or real credentials found in non-ignored repository files; secret/cache paths are ignored |
+| Local environment file | `.env` is ignored by Git and is not tracked |
 | Git whitespace check | Passed |
+| GitHub Actions | Configured; run status not verified |
 
-The browser could reach the loopback development server after it was restarted with local network access outside the command sandbox. The temporary server was stopped after verification.
+These successful local results include image builds, live migration application, dependency readiness, frontend/API communication, and the real Testcontainers integration test. GitHub Actions results remain unverified.
 
-Generation and SQL script validation do not demonstrate that the migration has been applied to SQL Server. Docker image builds, SQL/RabbitMQ runtime behavior, migration application, worker container health, nginx proxy behavior, and Compose smoke tests could not be executed locally. The opt-in Testcontainers test and the Compose CI job are provided to exercise these paths on a Docker-capable host.
+## Optional Windows host port overrides
 
-See README.md for repeatable commands. Any later code changes should be verified again using the relevant checks.
+If Windows reports a host port conflict, optionally set the following in the ignored local `.env` file:
+
+```dotenv
+API_PORT=18080
+FRONTEND_PORT=13000
+```
+
+The defaults remain API port **8080** and frontend port **3000**. These optional overrides affect published host ports only; container ports and service-to-service connections stay the same. With the overrides, use http://localhost:18080/api, http://localhost:18080/health/ready, and http://localhost:13000. Swagger is available at http://localhost:18080/swagger when the API runs in Development.
+
+After changing local port values, run `docker compose up -d --wait --wait-timeout 180` to apply them. Keep credentials private and do not commit `.env`.
+
+See [README.md](../README.md) for repeatable setup, migration, and testing commands. Any later code changes should be verified again using the relevant checks.
