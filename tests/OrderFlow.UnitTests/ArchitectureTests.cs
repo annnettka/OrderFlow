@@ -19,7 +19,7 @@ public sealed class ArchitectureTests
             ["OrderFlow.Orders.Domain"] = [],
             ["OrderFlow.Orders.Application"] = ["OrderFlow.Orders.Domain"],
             ["OrderFlow.Contracts"] = [],
-            ["OrderFlow.Messaging"] = [],
+            ["OrderFlow.Messaging"] = ["OrderFlow.Contracts"],
             ["OrderFlow.Orders.Infrastructure"] = ["OrderFlow.Orders.Application", "OrderFlow.Contracts", "OrderFlow.Messaging"],
             ["OrderFlow.Orders.Api"] = ["OrderFlow.Orders.Application", "OrderFlow.Orders.Infrastructure"],
             ["OrderFlow.Notifications.Worker"] = ["OrderFlow.Contracts", "OrderFlow.Messaging"]

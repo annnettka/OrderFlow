@@ -1,3 +1,11 @@
+import {
+  orderStatuses,
+  type CreateOrderInput,
+  type Order,
+  type OrderFilters,
+  type PagedOrders,
+} from '@/lib/contracts'
+
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 
 export interface Readiness {
@@ -26,4 +34,139 @@ export async function getReadiness(signal?: AbortSignal): Promise<Readiness> {
     throw new Error('The API returned an unexpected health response.')
   }
   return body as Readiness
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly errors: Record<string, string[]>
+  constructor(
+    status: number,
+    message: string,
+    errors: Record<string, string[]> = {},
+  ) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.errors = errors
+  }
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: { Accept: 'application/json', ...init.headers },
+    })
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error
+    throw new ApiError(
+      0,
+      'Unable to reach the API. Check your connection and try again.',
+    )
+  }
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null)
+    let message =
+      response.status === 404
+        ? 'The order could not be found.'
+        : 'The request could not be completed. Please try again.'
+    const errors: Record<string, string[]> = {}
+    if (typeof body === 'object' && body !== null) {
+      if ('title' in body && typeof body.title === 'string')
+        message = body.title
+      if (
+        'errors' in body &&
+        typeof body.errors === 'object' &&
+        body.errors !== null
+      ) {
+        for (const [field, messages] of Object.entries(body.errors)) {
+          if (
+            Array.isArray(messages) &&
+            messages.every((value) => typeof value === 'string')
+          )
+            errors[field] = messages
+        }
+      }
+    }
+    throw new ApiError(response.status, message, errors)
+  }
+  try {
+    return await response.json()
+  } catch {
+    throw new ApiError(502, 'The API returned an unexpected response.')
+  }
+}
+
+function isOrder(value: unknown): value is Order {
+  if (typeof value !== 'object' || value === null) return false
+  const order = value as Partial<Order>
+  return (
+    typeof order.id === 'string' &&
+    typeof order.customerName === 'string' &&
+    typeof order.totalAmount === 'string' &&
+    /^\d+(\.\d{1,2})?$/.test(order.totalAmount) &&
+    typeof order.currency === 'string' &&
+    /^[A-Z]{3}$/.test(order.currency) &&
+    orderStatuses.includes(order.status as (typeof orderStatuses)[number]) &&
+    typeof order.createdAtUtc === 'string' &&
+    Number.isFinite(Date.parse(order.createdAtUtc)) &&
+    (order.updatedAtUtc === null || typeof order.updatedAtUtc === 'string')
+  )
+}
+
+export async function getOrders(
+  filters: OrderFilters,
+  signal?: AbortSignal,
+): Promise<PagedOrders> {
+  const query = new URLSearchParams({
+    page: String(filters.page),
+    pageSize: String(filters.pageSize),
+    sort: filters.sort,
+  })
+  if (filters.search.trim()) query.set('search', filters.search.trim())
+  if (filters.status) query.set('status', filters.status)
+  const body = await request(`/api/orders?${query}`, signal ? { signal } : {})
+  if (typeof body !== 'object' || body === null)
+    throw new ApiError(502, 'The API returned an unexpected orders response.')
+  const page = body as Partial<PagedOrders>
+  if (
+    !Array.isArray(page.items) ||
+    !page.items.every(isOrder) ||
+    !['page', 'pageSize', 'totalCount', 'totalPages'].every((key) =>
+      Number.isInteger(Reflect.get(page, key)),
+    ) ||
+    typeof page.hasNextPage !== 'boolean' ||
+    typeof page.hasPreviousPage !== 'boolean'
+  )
+    throw new ApiError(502, 'The API returned an unexpected orders response.')
+  return page as PagedOrders
+}
+
+export async function getOrder(
+  id: string,
+  signal?: AbortSignal,
+): Promise<Order> {
+  const body = await request(
+    `/api/orders/${encodeURIComponent(id)}`,
+    signal ? { signal } : {},
+  )
+  if (!isOrder(body))
+    throw new ApiError(502, 'The API returned an unexpected order response.')
+  return body
+}
+
+export async function createOrder(
+  input: CreateOrderInput,
+  signal?: AbortSignal,
+): Promise<Order> {
+  const body = await request('/api/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    ...(signal ? { signal } : {}),
+  })
+  if (!isOrder(body))
+    throw new ApiError(502, 'The API returned an unexpected order response.')
+  return body
 }

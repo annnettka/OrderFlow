@@ -71,11 +71,21 @@ jobs:
           docker compose build
           docker compose up -d --wait sqlserver rabbitmq
           docker compose --profile tools run --rm orders-migrations
+          docker compose --profile tools run --rm notifications-migrations
           docker compose up -d --wait --wait-timeout 180
           curl --fail --retry 5 --retry-delay 2 http://localhost:8080/health/ready
           curl --fail http://localhost:3000/healthz
           curl --fail http://localhost:3000/health/ready
           curl --fail http://localhost:3000/orders
+          created=$(curl --fail --silent -H 'Content-Type: application/json' -d '{"customerName":"CI smoke order","totalAmount":"12.50","currency":"USD"}' http://localhost:3000/api/orders)
+          order_id=$(echo "$created" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          curl --fail "http://localhost:3000/api/orders/$order_id"
+          for attempt in {1..30}; do
+            count=$(docker compose exec -T sqlserver sh -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -d OrderFlowNotifications -h -1 -W -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM dbo.Notifications"' | tr -d '[:space:]')
+            if [ "$count" = "1" ]; then break; fi
+            sleep 2
+          done
+          test "$count" = "1"
       - name: Clean up
         if: always()
         shell: bash

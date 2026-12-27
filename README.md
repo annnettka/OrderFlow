@@ -1,226 +1,271 @@
 # OrderFlow
 
-OrderFlow is a portfolio platform for distributed, event-driven order processing built with .NET 10, SQL Server, RabbitMQ, and React 19. This repository currently provides the engineering foundation for the Orders API and an independent Notifications worker.
+A functional, event-driven order processing MVP built with .NET 10, SQL Server, RabbitMQ, and React 19. Create and browse customer orders while an independent worker records simulated notifications asynchronously.
 
-## Development status
+**Local portfolio demonstration.** Notifications are durable simulation records; no email or SMS is sent. Do not expose this application publicly without authentication, authorization, TLS, managed secrets, and deployment security. GitHub Actions is configured; its results have not been verified.
 
-**Foundation stage.** There are no order CRUD endpoints, background consumers, notification delivery, seeded orders, or simulated business metrics.
+## Implemented features
 
-| Implemented | Planned |
-| --- | --- |
-| Clean Architecture project boundaries and architecture test | Create, list, and view order use cases |
-| Initial Order entity, input DTO, and FluentValidation rules | Order lifecycle transitions and concurrency handling |
-| SQL Server mapping and initial EF Core migration | Transactional outbox and reliable event publishing |
-| Shared `OrderCreated` V1 contract and reusable RabbitMQ connection | Consumer topology, bounded retries, DLQs, and idempotency |
-| ProblemDetails, JSON logs, configurable CORS, and dependency readiness | Authentication, authorization, and production observability |
-| React routing, Query integration, and shadcn/ui Button | Order forms and data views |
-| Backend/frontend tests, Docker infrastructure, and CI | Deployment automation |
+- Create orders with normalized customer names/currencies, exact decimal amounts, UTC timestamps, and Pending status.
+- Browse and view orders with pagination, customer-name search, status filtering, and deterministic creation-date sorting.
+- Commit each new order and its versioned `OrderCreated` event atomically in SQL Server.
+- Dispatch leased outbox batches with persistent RabbitMQ messages, publisher confirmations, bounded exponential backoff, and crash recovery.
+- Consume events independently with manual acknowledgements, delayed retry queues, a DLQ, and durable idempotency.
+- Manage orders through a responsive workspace with a real-data dashboard, table controls, validated creation form, detail pages, accessible states, and success toasts.
+- Run the five normal Compose services with explicit migrations, persistent infrastructure volumes, and health checks.
 
-The only application metadata endpoint is `GET /api`. The dashboard calls the real readiness endpoint; the Orders, Create Order, and Order Details pages explicitly identify themselves as placeholders.
+There are no update/delete endpoints, automatic status transitions, real notification delivery, payments, or authentication. See [architecture decisions](docs/architecture.md) and [verified local results](docs/verification.md).
 
-Local infrastructure verification passed: all **5 Compose services are healthy**, all **3 application Docker images built successfully**, and the initial EF Core migration was applied to SQL Server. Swagger and `GET /api` work, API readiness confirms SQL Server and RabbitMQ are healthy, and the React frontend successfully communicates with the API. All **20 backend tests passed**, including the real Testcontainers infrastructure integration test, with **0 failed and 0 skipped**. See [local verification results](docs/verification.md). GitHub Actions is configured; its run status has not been verified.
+Local verification: **47 backend tests passed** (23 unit, 24 integration; 0 failed, 0 skipped), **25 frontend tests passed**, all three application images built, and all five Compose services are healthy. The real API-to-outbox-to-worker flow and browser order creation were verified.
+
+## Screenshots
+
+Captured from the actual running application using explicitly labeled verification orders.
+
+![Orders workspace](docs/screenshots/orders.jpg)
+
+[Dashboard](docs/screenshots/dashboard.jpg) · [Create Order](docs/screenshots/create-order.jpg) · [Order Details](docs/screenshots/order-details.jpg) · [Mobile form](docs/screenshots/mobile-create-order.jpg)
 
 ## Technology stack
 
-- Backend: .NET 10 / C#, ASP.NET Core Web API and Worker Service, EF Core, SQL Server 2022, RabbitMQ Client 7, FluentValidation, built-in OpenAPI, and Swagger UI.
-- Frontend: React 19, strict TypeScript, Vite, React Router, TanStack Query, Tailwind CSS 4, locally owned shadcn/ui components, ESLint, and Prettier.
-- Testing: xUnit, `WebApplicationFactory`, SQL Server/RabbitMQ Testcontainers, Vitest, and React Testing Library.
-- Infrastructure: multi-stage Docker images, Docker Compose, and GitHub Actions without deployment.
+.NET 10 / C#, ASP.NET Core Web API and Worker Service, EF Core, SQL Server 2022, RabbitMQ Client 7, FluentValidation, OpenAPI/Swagger; React 19, strict TypeScript, Vite, React Router, TanStack Query, Tailwind CSS 4, source-owned shadcn/ui components; xUnit, WebApplicationFactory, Testcontainers, Vitest, React Testing Library; Docker Compose and GitHub Actions.
 
-NuGet versions are centralized in `Directory.Packages.props`. NuGet and npm lockfiles are committed; CI restores them in locked mode / with `npm ci`. The PKCS transitive security pin is intentional: SQL Client otherwise resolves an affected lower version ([Microsoft advisory](https://github.com/advisories/GHSA-846f-f764-76mx)).
+NuGet versions are centralized in `Directory.Packages.props`; NuGet/npm lockfiles are preserved. The explicit PKCS transitive pin avoids an affected SQL Client dependency ([Microsoft advisory](https://github.com/advisories/GHSA-846f-f764-76mx)).
 
 ## Architecture
 
-Project-reference arrows point toward dependencies:
+```mermaid
+flowchart LR
+    Browser[React workspace] --> API[Orders API]
+    API --> Orders[(OrderFlow database\nOrders + OutboxMessages)]
+    Dispatcher[Outbox hosted service] --> Orders
+    Dispatcher -->|Persistent publish + confirmation| Broker[RabbitMQ]
+    Broker -->|Manual acknowledgement| Worker[Notifications Worker]
+    Worker --> Notifications[(OrderFlowNotifications database\nSimulated notification / inbox records)]
+```
+
+Orders.Domain is dependency-free. Application owns validation and use cases and references only Domain as a project dependency. Infrastructure implements narrow write/read ports, persistence, and the outbox. API composes these layers. Notifications owns its database and references only Contracts and Messaging, never the Orders layers. Messaging references Contracts and provides the shared wire codec, topology, confirmed publisher, and connection management.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as React
+    participant API as Orders API
+    participant SQL as Orders database
+    participant Outbox as Outbox dispatcher
+    participant MQ as RabbitMQ
+    participant Worker as Notifications Worker
+    participant NDB as Notifications database
+    User->>UI: Submit order
+    UI->>API: POST /api/orders
+    API->>API: Validate and create domain entity
+    API->>SQL: Save order + outbox event in one transaction
+    SQL-->>API: Commit
+    API-->>UI: 201 Created + Location + order
+    UI-->>User: Show details and success toast
+    Outbox->>SQL: Atomically claim a bounded batch
+    Outbox->>MQ: Publish persistent OrderCreated V1
+    MQ-->>Outbox: Publisher confirmation
+    Outbox->>SQL: Mark event processed
+    MQ->>Worker: Deliver event
+    Worker->>NDB: Insert simulated record keyed by EventId
+    NDB-->>Worker: Commit / existing identical record
+    Worker->>MQ: ACK
+```
+
+This is **at-least-once**, with idempotent database effects. A crash between publish/confirmation and the SQL mark, or between a retry handoff and ACK, can produce duplicate delivery. Exhausted outbox rows remain durable for operator recovery; delivery is not guaranteed without resolving persistent failures.
+
+## RabbitMQ topology and failure flow
+
+All exchanges are durable. Queues are durable quorum queues with a default limit of 100,000 messages and reject-publish overflow.
+
+| Object | Default name / behavior |
+| --- | --- |
+| Events exchange | `orderflow.events` (topic) |
+| Order-created routing key | `orders.order-created.v1` |
+| Notification queue | `orderflow.notifications.order-created.v1` |
+| Retry exchange | `orderflow.notifications.retry` (direct) |
+| Retry queues | `orderflow.notifications.retry.1`, `.2`, `.3`; TTLs 5s, 30s, 120s |
+| Retry routing keys | `orders.order-created.v1.retry.1`, `.2`, `.3` |
+| Dead-letter exchange | `orderflow.notifications.dead-letter` (direct) |
+| Dead-letter queue | `orderflow.notifications.dead-letter.v1` |
 
 ```mermaid
 flowchart LR
-    Api[Orders.Api] --> App[Orders.Application]
-    Api --> Infra[Orders.Infrastructure]
-    Infra --> App
-    App --> Domain[Orders.Domain]
-    Infra --> Contracts
-    Infra --> Messaging
-    Worker[Notifications.Worker] --> Contracts
-    Worker --> Messaging
+    Main[Notification queue] --> Process[Validate and process]
+    Process -->|SQL commit or identical duplicate| Ack[ACK]
+    Process -->|Transient failure, retries remain| Retry[Confirmed publish to delayed retry queue]
+    Retry -->|ACK original, TTL, quorum at-least-once dead-lettering| Main
+    Process -->|Malformed, unsupported, conflicting, or exhausted| DLQ[Confirmed publish to DLQ, then ACK original]
 ```
 
-Domain and Contracts have no package or project dependencies. Application references only Domain as a project dependency and owns its input validation. Infrastructure owns EF Core configuration and persistence. The API is the composition root. Worker references no Orders service layers.
+A default delivery has one initial attempt and up to three delayed retries. Poison/unacknowledged transport redeliveries additionally have a quorum delivery limit of 20. Failed retry/DLQ publication leaves the original unacknowledged; the consumer session closes and reconnects with a delay. No immediate requeue loop is used.
 
-`OrderFlow.Messaging` is a small shared technical library containing validated RabbitMQ options and a single, process-owned asynchronous connection. This extra library avoids duplicating connection code or coupling Notifications to Orders.Infrastructure. It contains no publishing or consumption workflows. Application ports and handlers will be introduced alongside actual use cases rather than as unused repository abstractions.
+Messages carry a GUID MessageId equal to EventId, a correlation identifier (32-hex trace ID or GUID), JSON content type, event type, and integer `event-version=1`. Retry/DLQ handoffs preserve identity, payload, and diagnostic headers. Customer names are excluded from the event. Malformed or unsupported events go directly to the DLQ. The Notifications primary key is EventId; concurrent/repeated identical events create one record, and conflicting payloads for an existing EventId are dead-lettered.
 
-See [architecture and messaging decisions](docs/architecture.md) for the planned reliability boundaries.
+## API
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| POST | `/api/orders` | 201, Location header, X-Correlation-ID, created order |
+| GET | `/api/orders` | Paginated order collection and metadata |
+| GET | `/api/orders/{id}` | Order or 404 ProblemDetails |
+| GET | `/api` | Service metadata |
+| GET | `/health/live` | Host liveness without external dependency checks |
+| GET | `/health/ready` | SQL connectivity/schema and RabbitMQ connectivity |
+
+Collection parameters: `page` (1..1,000,000; default 1), `pageSize` (1..100; default 20), `status` (Pending/Processing/Completed/Cancelled), `search` (up to 200 characters), `sort` (newest/oldest; default newest). Sorting uses CreatedAtUtc and then Id ascending as a stable tie breaker. Search is a case/accent-insensitive customer-name substring match.
+
+```sh
+curl -i http://localhost:8080/api/orders -H "Content-Type: application/json" -d '{"customerName":"Example Customer","totalAmount":"125.50","currency":"USD"}'
+curl "http://localhost:8080/api/orders?page=1&pageSize=10&status=Pending&search=Example&sort=newest"
+curl "http://localhost:8080/api/orders/<order-id>"
+```
+
+Example order response (IDs/timestamps are illustrative):
+
+```json
+{
+  "id": "a941ec43-9077-490f-a59d-4b5963785cae",
+  "customerName": "Example Customer",
+  "totalAmount": "125.50",
+  "currency": "USD",
+  "status": "Pending",
+  "createdAtUtc": "2026-12-26T12:00:00Z",
+  "updatedAtUtc": null
+}
+```
+
+Amounts are returned as decimal strings and accepted as strings or JSON numbers. The UI submits strings and formats them without converting through a floating-point number. Amounts must be positive, fit decimal(18,2), and have at most two decimal places. Currency validation checks three-letter code shape, not ISO catalog membership.
+
+Collection responses contain `items`, `page`, `pageSize`, `totalCount`, `totalPages`, `hasPreviousPage`, and `hasNextPage`. Invalid inputs return 400 `application/problem+json` with field errors. Missing orders return 404. Unexpected failures return sanitized ProblemDetails and a trace identifier.
+
+## Databases and outbox operation
+
+The existing SQL Server instance hosts independent `OrderFlow` and `OrderFlowNotifications` databases:
+
+- `Orders`: GUID key, customer name, decimal(18,2) amount, currency, status, UTC timestamps, constraints, and covering indexes for `(CreatedAtUtc DESC, Id)` and `(Status, CreatedAtUtc DESC, Id)`.
+- `OutboxMessages`: EventId key, event type/version, JSON payload, correlation ID, creation/processing timestamps, failure count, next attempt, safe error code, and lease ID/expiry. A filtered pending index supports dispatch.
+- `Notifications`: EventId primary key, OrderId, amount/currency, correlation ID, event/record timestamps, `DeliveryMode=Simulated`, and `Result=Recorded`. The worker does not query Orders tables.
+
+Outbox defaults: 20 messages per batch, a 1-second poll, 120-second leases, up to 8 observed publication failures, and exponential backoff from 2 seconds capped at 300 seconds. A short atomic SQL UPDATE claims rows with lock hints; each message's lease is checked/renewed before publication. Broker calls run outside SQL transactions. Completed marks and failure updates are fenced by the claim ID. Multiple API dispatchers can share the store; expired leases can cause duplicates, which the worker handles durably. No global publication ordering or exactly-once claim is made.
+
+Configurable `Outbox:*`, `Messaging:*`, and `Notifications:*` settings are described in [architecture and operational limits](docs/architecture.md). Retry-exhausted outbox rows and DLQ entries need operator review; no automatic replay UI or retention job is implemented.
 
 ## Repository structure
 
 ```text
-OrderFlow.slnx
-Directory.Build.props / Directory.Packages.props
-global.json / .editorconfig / .env.example
-.config/dotnet-tools.json
-.github/workflows/ci.yml
+OrderFlow.slnx / Directory.Build.props / Directory.Packages.props / global.json
 src/
-  OrderFlow.Contracts/                 # Shared wire contracts only
-  OrderFlow.Messaging/                 # RabbitMQ options, connection, DI
-  OrderFlow.Orders.Domain/             # Order, status, domain exception
-  OrderFlow.Orders.Application/        # Input DTO, validation, DI
-  OrderFlow.Orders.Infrastructure/
-    Persistence/Configurations/
-    Persistence/Migrations/           # InitialCreate + model snapshot
-  OrderFlow.Orders.Api/                # Errors, health, config, HTTP host
-  OrderFlow.Notifications.Worker/      # Independent background host
-tests/
-  OrderFlow.UnitTests/                 # Domain, validation, architecture
-  OrderFlow.IntegrationTests/          # HTTP boundaries + container smoke test
-frontend/
-  src/components/ui/                  # Locally owned shadcn/ui components
-  src/pages/                          # Dashboard and placeholder routes
-  src/lib/                            # API boundary, query client, utilities
-  src/test/
-  components.json / vite.config.ts
-  Dockerfile / nginx.conf / .env.example
-docs/
-  architecture.md
-  verification.md
-docker-compose.yml
+  OrderFlow.Orders.Domain/             Entities, enums, invariants
+  OrderFlow.Orders.Application/        Create use case, queries, DTOs, validation, ports
+  OrderFlow.Orders.Infrastructure/     SQL persistence, outbox dispatcher, Orders migrations
+  OrderFlow.Orders.Api/                Controllers, ProblemDetails, CORS, health, OpenAPI
+  OrderFlow.Notifications.Worker/      Consumer, own persistence, processing, migrations
+  OrderFlow.Contracts/                 Versioned OrderCreated contract
+  OrderFlow.Messaging/                 Codec, connection, topology, confirmed publisher
+frontend/src/
+  components/                         Layout, table, states, source-owned UI components
+  pages/                              Dashboard, orders, creation, details
+  lib/                                HTTP contracts/client, query keys, validation, exact money formatting
+  test/                               Test setup; test fixtures stay out of application code
+tests/OrderFlow.UnitTests/             Domain, application, contracts, architecture
+tests/OrderFlow.IntegrationTests/      HTTP + real SQL Server/RabbitMQ reliability tests
+docs/                                Architecture, verification, runtime screenshots
+.github/workflows/ci.yml              Build/test/Compose checks; no deployment
+docker-compose.yml / .env.example
 ```
 
-## Prerequisites
+## Local setup and Docker Compose
 
-- A serviced .NET **10** SDK. `global.json` permits stable .NET 10 feature bands; it does not roll forward to .NET 11.
-- Node.js **24.13+ within Node 24**, npm **11**.
-- Docker Engine/Desktop running **Linux containers**, Compose v2 with `--wait` support, and enough memory for SQL Server. The SQL Server container targets x86-64; use an appropriate host or external SQL Server on other architectures.
-- Public NuGet and npm registry access for the initial restore.
+Prerequisites: a stable .NET 10 SDK (`global.json` allows .NET 10 feature bands), Node 24.13+ within Node 24 and npm 11, and Docker Desktop/Engine with Linux containers and Compose v2. SQL Server's Linux container targets x86-64; allocate enough Docker memory for SQL Server and test containers.
 
-Commands below run from the repository root unless stated otherwise. No `.env` file is read automatically by .NET; use environment variables or .NET user secrets for host processes.
-
-## Start everything with Docker Compose
-
-Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell, or `cp .env.example .env` in Bash). Set `MSSQL_SA_PASSWORD` to a strong local password and `RABBITMQ_PASSWORD` to a separate random password. Neither has a committed default. The example documents required values and optional host ports.
+For a fresh checkout, copy `.env.example` to `.env` and provide strong, separate local SQL/RabbitMQ passwords. For an existing checkout, **preserve the existing `.env`**. It is ignored by Git and must not be committed. Never place secrets in `VITE_*` variables.
 
 ```sh
 docker compose --profile tools config --quiet
 docker compose build
 docker compose up -d --wait sqlserver rabbitmq
 docker compose --profile tools run --rm orders-migrations
+docker compose --profile tools run --rm notifications-migrations
 docker compose up -d --wait --wait-timeout 180
 ```
 
-Migrations are an explicit one-shot command using the API image. Normal API startup never modifies the schema. Apply migrations before expecting API readiness or frontend startup to succeed.
+The two tools-profile services are explicit one-shot migration commands. Normal API/worker startup never migrates a database. Updating the existing installation applies the new outbox/index migration and creates the independent Notifications database without deleting existing orders or volumes.
 
-| Service | Default local address |
+| Service | Default address |
 | --- | --- |
 | Frontend | http://localhost:3000 |
-| Orders API metadata | http://localhost:8080/api |
-| API liveness | http://localhost:8080/health/live |
-| API readiness | http://localhost:8080/health/ready |
-| RabbitMQ management | http://localhost:15672 (credentials from `.env`) |
+| API | http://localhost:8080/api |
+| Readiness | http://localhost:8080/health/ready |
+| RabbitMQ management | http://localhost:15672 (private credentials from `.env`) |
 | SQL Server | localhost,1433 |
 
-If Windows reports a host port conflict, optionally set these overrides in your ignored local `.env`:
+For Windows host port conflicts, optionally set these values in the ignored `.env`; defaults stay 8080 and 3000:
 
 ```dotenv
 API_PORT=18080
 FRONTEND_PORT=13000
 ```
 
-The defaults remain API port **8080** and frontend port **3000**. With these optional overrides, open the frontend at http://localhost:13000 and use http://localhost:18080/api or http://localhost:18080/health/ready for the API. Swagger uses http://localhost:18080/swagger when Development is enabled. Only the published host ports change; container ports and internal service connections stay the same. If the stack is already running, apply the changes with `docker compose up -d --wait --wait-timeout 180`.
+Then use http://localhost:18080/api and http://localhost:13000. Internal container ports and service-to-service addresses stay unchanged. Apply port edits with `docker compose up -d --wait --wait-timeout 180`.
 
-All published ports bind to loopback. SQL Server and RabbitMQ use persistent named volumes and a private backend network. The frontend proxies `/api` and `/health/` to the API; nested browser routes fall back to `index.html`. The worker's container readiness marker reflects its broker connection and is removed during graceful shutdown.
+Published ports bind to loopback. SQL/RabbitMQ data lives in persistent named volumes. Stop with `docker compose down` to preserve them. Changing `.env` passwords does not rotate credentials already initialized in persistent infrastructure. No volume deletion is part of setup or upgrade.
 
-Use `docker compose logs -f orders-api notifications-worker` to inspect JSON logs. Stop with `docker compose down`; volumes remain. Changing environment passwords does not rotate credentials already initialized in persistent service data.
+Swagger (`/swagger`) and OpenAPI (`/openapi/v1.json`) are Development-only. Set `ASPNETCORE_ENVIRONMENT=Development` locally and recreate the API to enable them. The frontend's same-origin nginx proxy preserves the public host/port for API Location headers and supports nested React routes.
 
-Swagger UI (`/swagger`) and OpenAPI (`/openapi/v1.json`) are exposed only in Development. To enable them for local Compose, set `ASPNETCORE_ENVIRONMENT=Development` in `.env` and recreate the API container. They remain absent in the default Production configuration.
+## Host development and migrations
 
-## Run backend and frontend on the host
+Start SQL Server and RabbitMQ with Compose, then run `dotnet restore OrderFlow.slnx --locked-mode` and `dotnet tool restore`. Configure API/worker credentials through private .NET user secrets or process environment variables. .NET does not read `.env` automatically.
 
-First configure `.env` and start just SQL Server and RabbitMQ:
+Required host keys:
+
+- API: `ConnectionStrings:Orders`, `RabbitMq:UserName`, `RabbitMq:Password`.
+- Worker: `ConnectionStrings:Notifications`, `RabbitMq:UserName`, `RabbitMq:Password`.
+- Override RabbitMq host/port/vhost if different from localhost:5672 and `/`.
+
+For example, `dotnet user-secrets set "RabbitMq:UserName" "<local-user>" --project src/OrderFlow.Orders.Api`; configure the remaining keys for each owning project using your private values. Orders uses `Database=OrderFlow`; Notifications uses `Database=OrderFlowNotifications` on the same server. Development user secrets for the worker require `DOTNET_ENVIRONMENT=Development`.
+
+Local SQL connection-string templates (replace placeholders privately and use your actual host SQL port):
 
 ```sh
-docker compose up -d --wait sqlserver rabbitmq
-dotnet restore OrderFlow.slnx --locked-mode
-dotnet tool restore
+dotnet user-secrets set "ConnectionStrings:Orders" "Server=localhost,1433;Database=OrderFlow;User Id=sa;Password=<local-sql-password>;Encrypt=true;TrustServerCertificate=true" --project src/OrderFlow.Orders.Api
+dotnet user-secrets set "ConnectionStrings:Notifications" "Server=localhost,1433;Database=OrderFlowNotifications;User Id=sa;Password=<local-sql-password>;Encrypt=true;TrustServerCertificate=true" --project src/OrderFlow.Notifications.Worker
 ```
 
-Configure the API using local .NET user secrets. Replace angle-bracket placeholders with the values from your private `.env`; use the actual host ports if changed:
+For EF tooling, set private process variables `ConnectionStrings__Orders` and `ConnectionStrings__Notifications` to the respective connection strings, then:
 
 ```sh
-dotnet user-secrets set "ConnectionStrings:Orders" "Server=localhost,1433;Database=OrderFlow;User Id=sa;Password=<your-local-sql-password>;Encrypt=true;TrustServerCertificate=true" --project src/OrderFlow.Orders.Api
-dotnet user-secrets set "RabbitMq:UserName" "<your-local-rabbit-user>" --project src/OrderFlow.Orders.Api
-dotnet user-secrets set "RabbitMq:Password" "<your-local-rabbit-password>" --project src/OrderFlow.Orders.Api
-dotnet user-secrets set "RabbitMq:UserName" "<your-local-rabbit-user>" --project src/OrderFlow.Notifications.Worker
-dotnet user-secrets set "RabbitMq:Password" "<your-local-rabbit-password>" --project src/OrderFlow.Notifications.Worker
+dotnet ef database update --project src/OrderFlow.Orders.Infrastructure --startup-project src/OrderFlow.Orders.Api
+dotnet ef database update --project src/OrderFlow.Notifications.Worker --startup-project src/OrderFlow.Notifications.Worker
 ```
 
-Apply the initial migration with the host command below. Then start each process in a separate terminal:
+Host migration-only alternatives are `dotnet run --project src/OrderFlow.Orders.Api -- --migrate` and `dotnet run --project src/OrderFlow.Notifications.Worker -- --migrate` with runtime configuration set.
 
 ```sh
 dotnet run --project src/OrderFlow.Orders.Api --launch-profile http
-```
-
-```powershell
-# PowerShell; use `export DOTNET_ENVIRONMENT=Development` in Bash.
-$env:DOTNET_ENVIRONMENT = 'Development'
+# Separate terminal, with DOTNET_ENVIRONMENT=Development when using user secrets:
 dotnet run --project src/OrderFlow.Notifications.Worker
-```
-
-```sh
+# Another terminal:
 cd frontend
 npm ci
 npm run dev
 ```
 
-Visit http://localhost:5173. The development proxy targets http://localhost:8080 by default. Optionally copy `frontend/.env.example` to `frontend/.env.local` to configure a direct public `VITE_API_BASE_URL` or a different `API_PROXY_TARGET`. Direct cross-origin calls require a matching `Cors:AllowedOrigins` entry in API configuration; Development allows only http://localhost:5173 by default. Empty production origins disable cross-origin access.
+Host defaults are API http://localhost:8080 and Vite http://localhost:5173. Copy `frontend/.env.example` to `frontend/.env.local` only if needed. `API_PROXY_TARGET` controls Vite's proxy, e.g. http://localhost:18080 when targeting the Compose API. `VITE_API_BASE_URL` sets a public build-time direct API origin; empty uses the Vite/nginx proxy. Direct cross-origin calls need a matching API `Cors:AllowedOrigins` entry; Development allows http://localhost:5173 by default.
 
-`VITE_*` values are public and embedded during build. For Docker changes, rebuild the frontend image; never place secrets in frontend environment values. If using a custom RabbitMQ vhost or host ports, also set `RabbitMq:VirtualHost`, `RabbitMq:Port`, and the corresponding connection string in the host configuration.
+When the model changes, create a migration in its owning project with `--output-dir Persistence/Migrations`. Check both contexts with `dotnet ef migrations has-pending-model-changes` and generate reviewable SQL with `dotnet ef migrations script --idempotent`. Use the project/startup-project paths above; review migrations before applying them to shared data.
 
-## Database migrations
-
-The `Orders` table uses application-generated GUIDs, required `nvarchar(200)` customer names, `decimal(18,2)` amounts, `char(3)` currency codes, string statuses, and `datetime2(7)` UTC timestamps. `UpdatedAtUtc` is nullable until an update occurs. Database checks constrain nonblank names, positive amounts, uppercase three-letter currencies, recognized statuses, and update timestamps. A descending creation-date index supports recent-order queries. Currency validation checks code shape; it does not yet validate membership in the ISO currency catalog.
-
-For an existing Compose stack:
-
-```sh
-docker compose --profile tools run --rm orders-migrations
-```
-
-For host EF tooling, set `ConnectionStrings__Orders` in the current process. The design-time factory intentionally reads that environment variable rather than requiring a running API or broker:
+## Testing and CI
 
 ```powershell
-$env:ConnectionStrings__Orders = 'Server=localhost,1433;Database=OrderFlow;User Id=sa;Password=<your-local-sql-password>;Encrypt=true;TrustServerCertificate=true'
-dotnet ef database update --project src/OrderFlow.Orders.Infrastructure --startup-project src/OrderFlow.Orders.Api
-```
-
-In Bash, use `export ConnectionStrings__Orders='...'` before the same `dotnet ef` command. Connection strings remain local; do not commit them. The migration-only `dotnet run --project src/OrderFlow.Orders.Api -- --migrate` command is another option when runtime configuration is already set.
-
-After changing the model:
-
-```sh
-dotnet ef migrations add DescribeChange --project src/OrderFlow.Orders.Infrastructure --startup-project src/OrderFlow.Orders.Api --output-dir Persistence/Migrations
-dotnet ef migrations has-pending-model-changes --project src/OrderFlow.Orders.Infrastructure --startup-project src/OrderFlow.Orders.Api
-dotnet ef migrations script --idempotent --project src/OrderFlow.Orders.Infrastructure --startup-project src/OrderFlow.Orders.Api --output migration.sql
-```
-
-Review generated migrations and scripts before applying them to a shared database. Production deployment and migration orchestration are outside this foundation.
-
-## Testing and quality checks
-
-```sh
 dotnet restore OrderFlow.slnx --locked-mode
-dotnet build OrderFlow.slnx --configuration Release --no-restore
-dotnet test OrderFlow.slnx --configuration Release --no-build
-```
-
-Unit tests cover entity invariants, input validation, and project reference boundaries. In-process API tests cover liveness, sanitized readiness failures, ProblemDetails, CORS, and environment-specific OpenAPI exposure. These do not need running infrastructure.
-
-The container test is opt-in. The successful local verification enabled it and passed all **20 backend tests with 0 failures and 0 skips**. With Docker running, enable it to test the real SQL Server migration, persistence and database constraints, shared RabbitMQ connection, and API dependency readiness:
-
-```powershell
+dotnet build OrderFlow.slnx -c Release --no-restore
 $env:ORDERFLOW_RUN_CONTAINER_TESTS = '1'
-dotnet test OrderFlow.slnx --configuration Release
+dotnet test OrderFlow.slnx -c Release --no-build
 ```
 
-For Bash: `ORDERFLOW_RUN_CONTAINER_TESTS=1 dotnet test OrderFlow.slnx --configuration Release`. Testcontainers creates disposable resources with generated test credentials and cleans them up; it does not use your Compose database.
+In Bash, use `ORDERFLOW_RUN_CONTAINER_TESTS=1 dotnet test OrderFlow.slnx -c Release --no-build`. Container tests create disposable SQL Server/RabbitMQ resources independently of the Compose databases. Without the opt-in variable, infrastructure tests are explicitly skipped. No EF InMemory database is used to validate persistence or transactions.
 
 ```sh
 cd frontend
@@ -231,20 +276,16 @@ npm test
 npm run build
 ```
 
-Frontend tests exercise navigation, health responses, backend unavailability, API response validation, and cancellation-signal forwarding. To extend the UI, add source-owned components with `npx shadcn@latest add <component>`, then review imports and run the checks above.
+Tests cover domain/application validation, HTTP contracts and exact decimals, pagination/search/filter/sort, SQL constraints and rollback, outbox leases/confirmation/failure recovery, duplicates and worker restart, delayed retries, DLQ/malformed events, UI loading/errors, form submission/server validation, query cache invalidation, and exact money display.
 
-GitHub Actions is configured to run the backend container tests, frontend checks, and a separate Compose build/migration/smoke-test job. Its run status has not been verified, and no deployment is configured. See [local verification results](docs/verification.md) for the successful local checks.
+GitHub Actions is configured for locked restore, Release build, all backend container tests, frontend checks, and a separate Compose image build/migration/runtime smoke test. It does not deploy. Local verification is recorded in [docs/verification.md](docs/verification.md); a passing hosted CI run is not claimed.
 
-## Configuration and next steps
+## Known limits and next increments
 
-RabbitMQ options validate host, port, vhost, credentials, and connection timeout at startup. The connection is long-lived, supports cancellation and async disposal, and delegates transport recovery to the client. Initial connection failures fail worker startup; container supervision can restart it. Recovery is not a business-message retry policy.
+- Local-only security configuration: SQL Server Developer edition, shared local administrative credentials, trusted local SQL certificate, and HTTP. Use separate limited service principals and secure deployment configuration before any public hosting.
+- Notifications are simulated records only. Order statuses remain Pending after creation; no lifecycle transitions, updates, deletion, or real email/SMS are implemented.
+- At-least-once messages can duplicate. HTTP POST request idempotency, automated outbox/DLQ recovery, record retention, and end-to-end delivery monitoring are future work.
+- Read queries use projections and indexes; arbitrary substring search still scans candidate names. Offset pages can shift as new orders arrive and count/items are separate read statements. Keyset pagination/full-text search are future scale improvements.
+- One SQL Server and one RabbitMQ node are provided; this is not a high-availability deployment or a load-tested capacity claim. Each publish uses a dedicated confirmed channel for simple ownership rather than maximum throughput.
 
-The Compose configuration is for local development: SQL Server Developer edition, a local administrative SQL account, HTTP, and trust of the local SQL certificate. A deployed environment needs a limited database principal, managed secrets, authenticated API access, valid TLS certificates, and deployment-specific ingress configuration. Application images run without root. `.env`, local caches, private key files, build output, and frontend dependencies are excluded from Git and Docker build contexts. `.env` is ignored by Git and is not tracked; keep credentials private and do not commit it.
-
-Recommended implementation sequence:
-
-1. Implement a tested create-order use case and HTTP endpoint using the existing validated input boundary.
-2. Add a transactional outbox table and save orders plus events in one SQL transaction.
-3. Implement publisher confirms and an outbox dispatcher, then a versioned notification consumer with idempotency, bounded retries, and a DLQ.
-4. Add order read endpoints and connect the frontend placeholders to real data.
-5. Add authentication, authorization, telemetry, and deployment configuration as explicit increments.
+Suggested next work: authenticated access, status transitions/concurrency, request idempotency, operational replay/retention, telemetry, deployment hardening, and real notification integration as an explicit separate feature.

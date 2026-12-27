@@ -1,18 +1,31 @@
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using OrderFlow.Messaging;
-using OrderFlow.Notifications.Worker;
+using Microsoft.EntityFrameworkCore;
+using OrderFlow.Notifications.Worker.Persistence;
 
-var builder = Host.CreateApplicationBuilder(args);
-builder.Logging.ClearProviders();
-builder.Logging.AddJsonConsole(options =>
+namespace OrderFlow.Notifications.Worker;
+
+public static class WorkerProgram
 {
-    options.IncludeScopes = true;
-    options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
-    options.UseUtcTimestamp = true;
-});
-builder.Services.AddRabbitMq(builder.Configuration);
-builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(30));
-builder.Services.AddHostedService<NotificationsWorker>();
-
-await builder.Build().RunAsync();
+    public static async Task Main(string[] args)
+    {
+        var migrate = args.Contains("--migrate", StringComparer.Ordinal);
+        var builder = Host.CreateApplicationBuilder(args.Where(argument => argument != "--migrate").ToArray());
+        builder.Logging.ClearProviders();
+        builder.Logging.AddJsonConsole(options =>
+        {
+            options.IncludeScopes = true;
+            options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+            options.UseUtcTimestamp = true;
+        });
+        builder.Services.AddNotifications(builder.Configuration);
+        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(30));
+        using var host = builder.Build();
+        if (migrate)
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<NotificationsDbContext>().Database.MigrateAsync();
+            host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Migrations").LogInformation("Notifications database migrations applied");
+            return;
+        }
+        await host.RunAsync();
+    }
+}

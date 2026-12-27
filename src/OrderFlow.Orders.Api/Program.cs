@@ -68,7 +68,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapControllers();
-app.MapGet("/api", () => Results.Ok(new { service = "OrderFlow.Orders.Api", status = "Foundation" }))
+app.MapGet("/api", () => Results.Ok(new { service = "OrderFlow.Orders.Api", version = "1.0" }))
     .WithName("GetServiceInfo");
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {

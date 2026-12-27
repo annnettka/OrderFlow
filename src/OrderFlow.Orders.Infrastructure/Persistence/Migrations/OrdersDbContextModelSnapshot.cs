@@ -55,8 +55,15 @@ namespace OrderFlow.Orders.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CreatedAtUtc")
-                        .IsDescending();
+                    b.HasIndex("CreatedAtUtc", "Id")
+                        .IsDescending(true, false);
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedAtUtc", "Id"), new[] { "CustomerName", "TotalAmount", "Currency", "Status", "UpdatedAtUtc" });
+
+                    b.HasIndex("Status", "CreatedAtUtc", "Id")
+                        .IsDescending(false, true, false);
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Status", "CreatedAtUtc", "Id"), new[] { "CustomerName", "TotalAmount", "Currency", "UpdatedAtUtc" });
 
                     b.ToTable("Orders", "dbo", t =>
                         {
@@ -69,6 +76,69 @@ namespace OrderFlow.Orders.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Orders_TotalAmount", "[TotalAmount] > 0");
 
                             t.HasCheckConstraint("CK_Orders_UpdatedAtUtc", "[UpdatedAtUtc] IS NULL OR [UpdatedAtUtc] >= [CreatedAtUtc]");
+                        });
+                });
+
+            modelBuilder.Entity("OrderFlow.Orders.Infrastructure.Outbox.OutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<int>("EventVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<Guid?>("LockId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LockedUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ProcessedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextAttemptAtUtc", "CreatedAtUtc", "Id")
+                        .HasFilter("[ProcessedAtUtc] IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("NextAttemptAtUtc", "CreatedAtUtc", "Id"), new[] { "AttemptCount", "LockedUntilUtc" });
+
+                    b.ToTable("OutboxMessages", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_OutboxMessages_AttemptCount", "[AttemptCount] >= 0");
+
+                            t.HasCheckConstraint("CK_OutboxMessages_EventVersion", "[EventVersion] > 0");
+
+                            t.HasCheckConstraint("CK_OutboxMessages_Lease", "([LockId] IS NULL AND [LockedUntilUtc] IS NULL) OR ([LockId] IS NOT NULL AND [LockedUntilUtc] IS NOT NULL)");
                         });
                 });
 #pragma warning restore 612, 618

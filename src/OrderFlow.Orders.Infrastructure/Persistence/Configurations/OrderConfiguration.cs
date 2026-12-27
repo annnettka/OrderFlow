@@ -29,6 +29,9 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(order => order.UpdatedAtUtc)
             .HasColumnType("datetime2(7)")
             .HasConversion(value => value, value => value.HasValue ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value);
-        builder.HasIndex(order => order.CreatedAtUtc).IsDescending();
+        builder.HasIndex(order => new { order.CreatedAtUtc, order.Id }).IsDescending(true, false)
+            .IncludeProperties(order => new { order.CustomerName, order.TotalAmount, order.Currency, order.Status, order.UpdatedAtUtc });
+        builder.HasIndex(order => new { order.Status, order.CreatedAtUtc, order.Id }).IsDescending(false, true, false)
+            .IncludeProperties(order => new { order.CustomerName, order.TotalAmount, order.Currency, order.UpdatedAtUtc });
     }
 }

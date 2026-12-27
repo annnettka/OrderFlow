@@ -13,6 +13,11 @@ x-api-environment: &api-environment
   ConnectionStrings__Orders: "Server=sqlserver,1433;Database=OrderFlow;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env};Encrypt=true;TrustServerCertificate=true"
   # Browser requests go through the frontend's same-origin proxy in Compose.
 
+x-notifications-environment: &notifications-environment
+  <<: *rabbitmq-environment
+  DOTNET_ENVIRONMENT: Production
+  ConnectionStrings__Notifications: "Server=sqlserver,1433;Database=OrderFlowNotifications;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env};Encrypt=true;TrustServerCertificate=true"
+
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
@@ -68,14 +73,14 @@ services:
     restart: unless-stopped
 
   notifications-worker:
+    image: orderflow-notifications-worker:local
     build:
       context: .
       dockerfile: src/OrderFlow.Notifications.Worker/Dockerfile
-    environment:
-      <<: *rabbitmq-environment
-      DOTNET_ENVIRONMENT: Production
+    environment: *notifications-environment
     networks: [backend]
     depends_on:
+      sqlserver: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
     stop_grace_period: 35s
     restart: unless-stopped
@@ -102,6 +107,20 @@ services:
       dockerfile: src/OrderFlow.Orders.Api/Dockerfile
     command: ["--migrate"]
     environment: *api-environment
+    networks: [backend]
+    depends_on:
+      sqlserver: { condition: service_healthy }
+    healthcheck: { disable: true }
+    restart: "no"
+
+  notifications-migrations:
+    profiles: [tools]
+    image: orderflow-notifications-worker:local
+    build:
+      context: .
+      dockerfile: src/OrderFlow.Notifications.Worker/Dockerfile
+    command: ["--migrate"]
+    environment: *notifications-environment
     networks: [backend]
     depends_on:
       sqlserver: { condition: service_healthy }

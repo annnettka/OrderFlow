@@ -388,6 +388,7 @@
       "orderflow.messaging": {
         "type": "Project",
         "dependencies": {
+          "OrderFlow.Contracts": "[1.0.0, )",
           "RabbitMQ.Client": "[7.3.1, )"
         }
       },
