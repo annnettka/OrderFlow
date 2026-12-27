@@ -1,6 +1,6 @@
 # Local MVP verification
 
-This record describes checks executed against the implemented MVP in the local Windows environment. GitHub Actions is configured, but a hosted CI run has **not** been verified.
+This record separates the historical MVP verification at commit `16926e6` from local verification of the subsequent release-polishing patch. [GitHub Actions run 52040242163](https://github.com/annnettka/OrderFlow/actions/runs/52040242163) passed the backend, frontend, and containers jobs for `16926e6`: 47 backend tests (23 unit, 24 integration; 0 failed, 0 skipped) and 25 frontend tests. That run does not verify the later patch, which has not been committed or submitted to hosted CI.
 
 ## Environment
 
@@ -10,7 +10,7 @@ This record describes checks executed against the implemented MVP in the local W
 - Existing ignored `.env` preserved, including API_PORT=18080 and FRONTEND_PORT=13000. Repository defaults remain 8080 and 3000.
 - Network/Docker checks required network-enabled execution outside the command sandbox. Local .NET build/test checks used `--disable-build-servers -m:1`.
 
-## Final results
+## Historical MVP results (`16926e6`)
 
 | Check | Verified result |
 | --- | --- |
@@ -43,7 +43,38 @@ This record describes checks executed against the implemented MVP in the local W
 | Credential signature scan and configuration review | No high-confidence credential signatures or real credentials found in non-ignored source/configuration files |
 | Local `.env` / staging | `.env` ignored and untracked; no staged files |
 | Git whitespace check | Passed |
-| GitHub Actions | Configured; hosted results unverified |
+| GitHub Actions | All 3 jobs passed in [run 52040242163](https://github.com/annnettka/OrderFlow/actions/runs/52040242163) for `16926e6` |
+
+## Release-polishing patch: local verification
+
+These checks apply to the uncommitted patch after `16926e6`, not to the historical CI run above. No commit, push, or hosted CI run was performed for this patch.
+
+| Check | Patch result |
+| --- | --- |
+| Release backend build | Passed, 0 warnings and 0 errors |
+| Full backend suite, `ORDERFLOW_RUN_CONTAINER_TESTS=1` | **47 passed: 23 unit, 24 integration; 0 failed, 0 skipped** |
+| Frontend lint / formatting | Passed |
+| Frontend tests | **51 passed, 0 failed** |
+| TypeScript / Vite production build | Passed |
+| Compose validation, including tools profile | Passed |
+| Application images | All 3 rebuilt successfully |
+| Updated normal stack | All 5 services healthy; only application containers recreated |
+| Worker default readiness path | Actual worker and image health command passed at `/tmp/orderflow-notifications.ready` |
+| Worker custom readiness path | Temporary actual worker became healthy with `Notifications__ReadinessFilePath=/tmp/orderflow custom readiness.ready`; path quoting verified |
+| Missing / stale readiness files | Image health command correctly rejected both |
+| Read-only runtime smoke checks | API metadata/liveness/readiness, frontend health, proxied readiness/order listing, nested SPA routes, and the deployed patched frontend bundle passed |
+| Data preservation | Original SQL/RabbitMQ container IDs and named volumes unchanged; Orders / OutboxMessages / Notifications row counts remained 3 / 3 / 3; `.env` hash unchanged and file ignored/untracked |
+| Patch hosted CI | Not run; the linked successful run applies only to `16926e6` |
+
+Frontend regressions exercise delayed successful POST responses after leaving through the form link or sidebar, including leaving and reopening a new form. Cache refresh still completes, while the old submission never redirects the current page. Pending submission copy states that leaving allows submission to continue. Validation tests assert focus on the first invalid field, preserved field descriptions, an accessible error summary, and repeated submissions without focus being stolen during editing. Toast tests check a fresh six-second lifetime, replacement content in a persistent atomic live region, dismissal, and timer cleanup. Response tests reject malformed readiness states/values and invalid dates, including impossible calendar dates, while accepting valid UTC timestamps with SQL's seven-digit fractional precision.
+
+Docker Desktop was stopped when verification began and was started for the checks. The temporary custom-path worker was stopped and automatically removed. Existing `.env`, application port overrides, SQL/RabbitMQ containers, named volumes, and database records were preserved. No migrations or business writes were needed for this patch.
+
+### Infrastructure addresses verified against runtime
+
+The backend network is `internal: true`. Docker inspection showed empty actual host bindings for SQL Server 1433 and RabbitMQ 5672/15672, even though Compose declares loopback port bindings. These services are internal-only in the verified Docker Desktop/Engine 28.3.3 runtime: applications use `sqlserver:1433` and `rabbitmq:5672`; RabbitMQ management is `http://rabbitmq:15672` inside that network. The documentation no longer promises localhost infrastructure endpoints. No ports or networks were added. Host .NET development requires separately host-reachable dependencies or an explicit local networking override.
+
+API and frontend actual host mappings remain `127.0.0.1:18080 -> 8080` and `127.0.0.1:13000 -> 8080`. Committed defaults remain 8080/3000. Use `docker compose ps` and `docker port` to check actual runtime bindings rather than relying on port declarations alone.
 
 ## Reliability coverage
 
@@ -91,4 +122,4 @@ docker compose up -d --wait --wait-timeout 180
 
 For Windows conflicts, keep optional `API_PORT=18080` and `FRONTEND_PORT=13000` in the private ignored `.env`. Defaults in committed configuration stay 8080/3000. Do not commit credentials or `.env`.
 
-The application remains a local portfolio MVP with simulated notification records, no public deployment security, no status-transition endpoints, and no automatic outbox/DLQ replay or retention jobs. See [architecture decisions](architecture.md) for concurrency and operational limits.
+The application remains a local portfolio MVP with simulated notification records, no public deployment security, no status-transition endpoints, and no automatic outbox/DLQ replay or retention jobs. Load testing and representative execution-plan/index optimization remain optional future work. See [architecture decisions](architecture.md) for concurrency and operational limits.

@@ -13,6 +13,8 @@ export interface Readiness {
   checks: Record<string, string>
 }
 
+const healthStatuses = ['Healthy', 'Degraded', 'Unhealthy']
+
 export async function getReadiness(signal?: AbortSignal): Promise<Readiness> {
   const response = await fetch(`${baseUrl}/health/ready`, {
     headers: { Accept: 'application/json' },
@@ -26,10 +28,15 @@ export async function getReadiness(signal?: AbortSignal): Promise<Readiness> {
     typeof body !== 'object' ||
     body === null ||
     !('status' in body) ||
-    !['Healthy', 'Degraded', 'Unhealthy'].includes(String(body.status)) ||
+    typeof body.status !== 'string' ||
+    !healthStatuses.includes(body.status) ||
     !('checks' in body) ||
     typeof body.checks !== 'object' ||
-    body.checks === null
+    body.checks === null ||
+    Array.isArray(body.checks) ||
+    !Object.values(body.checks).every(
+      (value) => typeof value === 'string' && healthStatuses.includes(value),
+    )
   ) {
     throw new Error('The API returned an unexpected health response.')
   }
@@ -98,6 +105,20 @@ async function request(path: string, init: RequestInit = {}): Promise<unknown> {
   }
 }
 
+function isUtcTimestamp(value: unknown): value is string {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?Z$/.test(value)
+  )
+    return false
+  const date = new Date(value)
+  // Date.parse alone also accepts normalized impossible dates such as February 30.
+  return (
+    Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 19) === value.slice(0, 19)
+  )
+}
+
 function isOrder(value: unknown): value is Order {
   if (typeof value !== 'object' || value === null) return false
   const order = value as Partial<Order>
@@ -109,9 +130,8 @@ function isOrder(value: unknown): value is Order {
     typeof order.currency === 'string' &&
     /^[A-Z]{3}$/.test(order.currency) &&
     orderStatuses.includes(order.status as (typeof orderStatuses)[number]) &&
-    typeof order.createdAtUtc === 'string' &&
-    Number.isFinite(Date.parse(order.createdAtUtc)) &&
-    (order.updatedAtUtc === null || typeof order.updatedAtUtc === 'string')
+    isUtcTimestamp(order.createdAtUtc) &&
+    (order.updatedAtUtc === null || isUtcTimestamp(order.updatedAtUtc))
   )
 }
 

@@ -2,7 +2,7 @@
 
 A functional, event-driven order processing MVP built with .NET 10, SQL Server, RabbitMQ, and React 19. Create and browse customer orders while an independent worker records simulated notifications asynchronously.
 
-**Local portfolio demonstration.** Notifications are durable simulation records; no email or SMS is sent. Do not expose this application publicly without authentication, authorization, TLS, managed secrets, and deployment security. GitHub Actions is configured; its results have not been verified.
+**Local portfolio demonstration.** Notifications are durable simulation records; no email or SMS is sent. Do not expose this application publicly without authentication, authorization, TLS, managed secrets, and deployment security. Commit `16926e6` passed [GitHub Actions CI](https://github.com/annnettka/OrderFlow/actions/runs/52040242163). That historical run does not verify the subsequent release-polishing patch.
 
 ## Implemented features
 
@@ -16,7 +16,7 @@ A functional, event-driven order processing MVP built with .NET 10, SQL Server, 
 
 There are no update/delete endpoints, automatic status transitions, real notification delivery, payments, or authentication. See [architecture decisions](docs/architecture.md) and [verified local results](docs/verification.md).
 
-Local verification: **47 backend tests passed** (23 unit, 24 integration; 0 failed, 0 skipped), **25 frontend tests passed**, all three application images built, and all five Compose services are healthy. The real API-to-outbox-to-worker flow and browser order creation were verified.
+The MVP baseline at `16926e6` passed **47 backend tests** (23 unit, 24 integration; 0 failed, 0 skipped) and **25 frontend tests**, with three application images built and five healthy Compose services. The API-to-outbox-to-worker flow and browser order creation were verified locally. Separate results for the release-polishing patch are recorded in [verification.md](docs/verification.md).
 
 ## Screenshots
 
@@ -193,13 +193,14 @@ docker compose up -d --wait --wait-timeout 180
 
 The two tools-profile services are explicit one-shot migration commands. Normal API/worker startup never migrates a database. Updating the existing installation applies the new outbox/index migration and creates the independent Notifications database without deleting existing orders or volumes.
 
-| Service | Default address |
+| Service | Default address / scope |
 | --- | --- |
 | Frontend | http://localhost:3000 |
 | API | http://localhost:8080/api |
 | Readiness | http://localhost:8080/health/ready |
-| RabbitMQ management | http://localhost:15672 (private credentials from `.env`) |
-| SQL Server | localhost,1433 |
+| RabbitMQ AMQP | `rabbitmq:5672` on the internal backend network |
+| RabbitMQ management | `http://rabbitmq:15672` on the internal backend network; private credentials |
+| SQL Server | `sqlserver,1433` on the internal backend network |
 
 For Windows host port conflicts, optionally set these values in the ignored `.env`; defaults stay 8080 and 3000:
 
@@ -210,13 +211,19 @@ FRONTEND_PORT=13000
 
 Then use http://localhost:18080/api and http://localhost:13000. Internal container ports and service-to-service addresses stay unchanged. Apply port edits with `docker compose up -d --wait --wait-timeout 180`.
 
-Published ports bind to loopback. SQL/RabbitMQ data lives in persistent named volumes. Stop with `docker compose down` to preserve them. Changing `.env` passwords does not rotate credentials already initialized in persistent infrastructure. No volume deletion is part of setup or upgrade.
+API/frontend published ports bind to loopback. SQL Server and RabbitMQ use the `internal: true` backend network. In the verified Docker Desktop/Engine 28.3.3 runtime, they have **no actual host bindings**, despite the loopback port declarations in Compose. Do not assume `localhost:1433`, `localhost:5672`, or `localhost:15672` reaches these containers. Check actual bindings with `docker compose ps` / `docker port`, rather than inferring reachability from Compose declarations. Container clients use `sqlserver:1433` and `rabbitmq:5672`; use `docker compose exec` for local infrastructure inspection. No extra ports or networks are exposed by the release patch.
+
+SQL/RabbitMQ data lives in persistent named volumes. Stop with `docker compose down` to preserve them. Changing `.env` passwords does not rotate credentials already initialized in persistent infrastructure. No volume deletion is part of setup or upgrade.
+
+The worker's Docker health check uses `Notifications__ReadinessFilePath` when supplied as a container environment variable; otherwise it uses the system temporary directory (`/tmp/orderflow-notifications.ready` by default). Use the environment variable for container path overrides so the worker and health command share the setting.
 
 Swagger (`/swagger`) and OpenAPI (`/openapi/v1.json`) are Development-only. Set `ASPNETCORE_ENVIRONMENT=Development` locally and recreate the API to enable them. The frontend's same-origin nginx proxy preserves the public host/port for API Location headers and supports nested React routes.
 
 ## Host development and migrations
 
-Start SQL Server and RabbitMQ with Compose, then run `dotnet restore OrderFlow.slnx --locked-mode` and `dotnet tool restore`. Configure API/worker credentials through private .NET user secrets or process environment variables. .NET does not read `.env` automatically.
+Host .NET development requires SQL Server and RabbitMQ endpoints reachable from the host. The default Compose backend is internal-only in the verified runtime; it does not provide those localhost endpoints. Use existing host-accessible development infrastructure or an explicitly chosen local networking override. The standard Compose workflow above runs both applications on the backend network without needing host access to SQL/RabbitMQ.
+
+For host development, run `dotnet restore OrderFlow.slnx --locked-mode` and `dotnet tool restore`. Configure API/worker endpoints and credentials through private .NET user secrets or process environment variables. .NET does not read `.env` automatically.
 
 Required host keys:
 
@@ -226,7 +233,7 @@ Required host keys:
 
 For example, `dotnet user-secrets set "RabbitMq:UserName" "<local-user>" --project src/OrderFlow.Orders.Api`; configure the remaining keys for each owning project using your private values. Orders uses `Database=OrderFlow`; Notifications uses `Database=OrderFlowNotifications` on the same server. Development user secrets for the worker require `DOTNET_ENVIRONMENT=Development`.
 
-Local SQL connection-string templates (replace placeholders privately and use your actual host SQL port):
+Connection-string examples for a separately host-accessible SQL Server (not a claim that the default Compose database is available on localhost; replace placeholders privately and use your actual host/port):
 
 ```sh
 dotnet user-secrets set "ConnectionStrings:Orders" "Server=localhost,1433;Database=OrderFlow;User Id=sa;Password=<local-sql-password>;Encrypt=true;TrustServerCertificate=true" --project src/OrderFlow.Orders.Api
@@ -276,9 +283,9 @@ npm test
 npm run build
 ```
 
-Tests cover domain/application validation, HTTP contracts and exact decimals, pagination/search/filter/sort, SQL constraints and rollback, outbox leases/confirmation/failure recovery, duplicates and worker restart, delayed retries, DLQ/malformed events, UI loading/errors, form submission/server validation, query cache invalidation, and exact money display.
+Tests cover domain/application validation, HTTP contracts and exact decimals, pagination/search/filter/sort, SQL constraints and rollback, outbox leases/confirmation/failure recovery, duplicates and worker restart, delayed retries, DLQ/malformed events, UI loading/errors, form submission/server validation, query cache invalidation, and exact money display. Release-polishing regressions also cover leaving a pending submission without a late redirect, invalid-field focus and error announcements, repeated toast announcements/timeouts, malformed readiness values, and invalid UTC timestamps.
 
-GitHub Actions is configured for locked restore, Release build, all backend container tests, frontend checks, and a separate Compose image build/migration/runtime smoke test. It does not deploy. Local verification is recorded in [docs/verification.md](docs/verification.md); a passing hosted CI run is not claimed.
+GitHub Actions performs locked restore, Release build, all backend container tests, frontend checks, and a separate Compose image build/migration/runtime smoke test. It does not deploy. [Run 52040242163](https://github.com/annnettka/OrderFlow/actions/runs/52040242163) passed all three jobs for commit `16926e6`. The release-polishing patch has separate local verification in [docs/verification.md](docs/verification.md); no hosted CI result is claimed for the uncommitted patch.
 
 ## Known limits and next increments
 
@@ -287,5 +294,6 @@ GitHub Actions is configured for locked restore, Release build, all backend cont
 - At-least-once messages can duplicate. HTTP POST request idempotency, automated outbox/DLQ recovery, record retention, and end-to-end delivery monitoring are future work.
 - Read queries use projections and indexes; arbitrary substring search still scans candidate names. Offset pages can shift as new orders arrive and count/items are separate read statements. Keyset pagination/full-text search are future scale improvements.
 - One SQL Server and one RabbitMQ node are provided; this is not a high-availability deployment or a load-tested capacity claim. Each publish uses a dedicated confirmed channel for simple ownership rather than maximum throughput.
+- Load testing, representative SQL execution-plan/index optimization, and operational replay tooling remain future improvements.
 
 Suggested next work: authenticated access, status transitions/concurrency, request idempotency, operational replay/retention, telemetry, deployment hardening, and real notification integration as an explicit separate feature.

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -220,12 +220,43 @@ describe('order creation', () => {
     await userEvent.clear(screen.getByLabelText('Currency'))
     await userEvent.type(screen.getByLabelText('Currency'), 'US')
     await userEvent.click(screen.getByRole('button', { name: 'Create order' }))
-    expect(screen.getByText(/Enter a customer name/)).toBeInTheDocument()
-    expect(screen.getByText(/Enter a positive amount/)).toBeInTheDocument()
-    expect(screen.getByText(/Enter a three-letter/)).toBeInTheDocument()
+    const summary = screen.getByRole('alert', {
+      name: 'Check your order details',
+    })
+    expect(summary).toHaveTextContent(/Enter a customer name/)
+    expect(summary).toHaveTextContent(/Enter a positive amount/)
+    expect(summary).toHaveTextContent(/Enter a three-letter/)
+    expect(screen.getByLabelText('Customer name')).toHaveFocus()
+    expect(screen.getByLabelText('Customer name')).toHaveAccessibleDescription(
+      'Enter a customer name between 1 and 200 characters.',
+    )
     expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === 'POST'),
     ).toBe(false)
+  })
+  it('focuses the first remaining invalid field on repeated submissions without stealing focus while editing', async () => {
+    mockApi()
+    renderApp('/orders/new')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Create order' }))
+    const firstSummary = screen.getByRole('alert', {
+      name: 'Check your order details',
+    })
+    await user.type(screen.getByLabelText('Customer name'), 'Ada')
+    expect(screen.getByLabelText('Customer name')).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Create order' }))
+    expect(screen.getByLabelText('Total amount')).toHaveFocus()
+    expect(screen.getByLabelText('Total amount')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByLabelText('Total amount')).toHaveAccessibleDescription(
+      'Enter a positive amount with up to two decimal places.',
+    )
+    expect(firstSummary).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('alert', { name: 'Check your order details' }),
+    ).toHaveTextContent(/Enter a positive amount/)
   })
   it('submits exact values, shows success, redirects, and refreshes a previously cached order list', async () => {
     let saved = false
@@ -279,6 +310,75 @@ describe('order creation', () => {
       await screen.findByRole('heading', { name: 'Order Details' }),
     ).toBeInTheDocument()
   })
+  it('refreshes an active cached list after leaving a pending submission without redirecting', async () => {
+    let completePost!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => {
+      completePost = resolve
+    })
+    let saved = false
+    mockApi((url, init) => {
+      if (url.pathname !== '/api/orders') return undefined
+      if (init.method === 'POST') return pending
+      return json(page(saved ? [exampleOrder] : []))
+    })
+    renderApp('/orders')
+    await screen.findByText('Your orders start here')
+    await userEvent.click(screen.getByRole('link', { name: '+ New order' }))
+    const user = await fillOrder()
+    await user.click(screen.getByRole('button', { name: 'Create order' }))
+    expect(screen.getByText(/submission will continue/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Cancel' }),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Back to orders' }))
+    expect(
+      screen.getByRole('heading', { name: 'Orders', level: 1 }),
+    ).toBeInTheDocument()
+    await act(async () => {
+      saved = true
+      completePost(json(exampleOrder, 201))
+    })
+    expect(
+      await screen.findByRole('table', { name: 'Orders' }),
+    ).toHaveTextContent('Ada Industries')
+    expect(
+      screen.getByRole('heading', { name: 'Orders', level: 1 }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Order Details' }),
+    ).not.toBeInTheDocument()
+  })
+  it.each([false, true])(
+    'does not redirect after sidebar navigation, even if a new form is opened: %s',
+    async (reopenForm) => {
+      let completePost!: (response: Response) => void
+      const pending = new Promise<Response>((resolve) => {
+        completePost = resolve
+      })
+      mockApi((_url, init) => (init.method === 'POST' ? pending : undefined))
+      const client = renderApp('/orders/new')
+      const user = await fillOrder()
+      await user.click(screen.getByRole('button', { name: 'Create order' }))
+      await user.click(screen.getByRole('link', { name: 'Dashboard' }))
+      if (reopenForm)
+        await user.click(screen.getByRole('link', { name: 'Create Order' }))
+      await act(async () => {
+        completePost(json(exampleOrder, 201))
+      })
+      await screen.findByText('Order created successfully.')
+      expect(
+        client.getQueryData(['orders', 'detail', exampleOrder.id]),
+      ).toEqual(exampleOrder)
+      expect(
+        screen.getByRole('heading', {
+          name: reopenForm ? 'Create Order' : 'Dashboard',
+          level: 1,
+        }),
+      ).toBeInTheDocument()
+      if (reopenForm)
+        expect(screen.getByLabelText('Customer name')).toHaveValue('')
+    },
+  )
   it('maps server validation errors back to the form', async () => {
     mockApi((_url, init) =>
       init.method === 'POST'
@@ -297,13 +397,18 @@ describe('order creation', () => {
     const user = await fillOrder()
     await user.click(screen.getByRole('button', { name: 'Create order' }))
     expect(
-      await screen.findByText('The API rejected this customer name.'),
+      await screen.findByText('The API rejected this customer name.', {
+        selector: 'p',
+      }),
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Customer name')).toHaveAttribute(
       'aria-invalid',
       'true',
     )
-    expect(screen.getByRole('alert')).toHaveTextContent(
+    expect(
+      screen.getByRole('alert', { name: 'Check your order details' }),
+    ).toHaveTextContent('The API rejected this customer name.')
+    expect(screen.getByText('Request validation failed.')).toHaveTextContent(
       'Request validation failed.',
     )
   })
