@@ -8,7 +8,6 @@
   "shell": {
     "workspace": "Order management",
     "operations": "Operations workspace",
-    "edition": "Local demonstration",
     "note": "Orders, precisely."
   },
   "common": {

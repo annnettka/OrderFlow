@@ -242,16 +242,10 @@ select {
 }
 .sidebar-footer {
   margin-top: auto;
-  padding: 16px 8px 0;
+  padding: 12px 4px 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.demo-label {
-  color: var(--secondary);
-  font-size: 12px;
-  line-height: 1.4;
+  justify-content: flex-end;
 }
 .collapse-button {
   border: 0;
@@ -1206,12 +1200,6 @@ select {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 32px;
-}
-.mobile-edition {
-  margin-top: auto;
-  padding: 20px 12px 0;
-  font-size: 13px;
-  color: var(--secondary);
 }
 .mobile-date-zone {
   display: none;

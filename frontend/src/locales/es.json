@@ -8,7 +8,6 @@
   "shell": {
     "workspace": "Gestión de pedidos",
     "operations": "Espacio de trabajo",
-    "edition": "Demostración local",
     "note": "Pedidos, con precisión."
   },
   "common": {

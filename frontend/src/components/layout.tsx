@@ -97,9 +97,6 @@ export function Layout() {
         <div className="brand-area">{brand(collapsed)}</div>
         {navigation(collapsed)}
         <div className="sidebar-footer">
-          {!collapsed && (
-            <span className="demo-label">{t('shell.edition')}</span>
-          )}
           <button
             className="collapse-button"
             onClick={() => setCollapsed(!collapsed)}
@@ -159,7 +156,6 @@ export function Layout() {
                           {t('nav.main')}
                         </Dialog.Description>
                         {navigation(false, true)}
-                        <p className="mobile-edition">{t('shell.edition')}</p>
                       </m.div>
                     </Dialog.Content>
                   </Dialog.Portal>

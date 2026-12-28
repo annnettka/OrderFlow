@@ -34,6 +34,7 @@ This working tree is based on `1124597` and retains the useful uncommitted local
 | Saved views | Browser save, favorite, rename, apply, reset, and reload persistence verified; automated tests also cover delete confirmation/CRUD, duplicate names, and write failure |
 | Copy / actual CSV download | Selected IDs copied with accessible feedback; downloaded UTF-8 CSV contains both selected IDs, exact 1250.50/48.75 amounts, and excludes the unselected ID; formula/control-prefix safety covered by tests |
 | Accessibility / motion | Invalid form focuses customer field with announced summary and preserved descriptions; menu/dialog focus and Escape behavior checked; keyboard/reduced-motion regressions pass |
+| Sidebar footer cleanup | Label removed from desktop/mobile sidebars and its unused key from all six catalogs; collapse button retained, right-aligned when expanded and centered when collapsed; 48 light/dark desktop/mobile language states passed; README limitations retained |
 | Browser errors | No console errors in the final browser session |
 | Final screenshots | 23 current unedited JPEGs linked from [README](../README.md#screenshots), including all four pages in both themes on desktop/mobile and functional workspace/menu states |
 | Existing data / private configuration | Orders / OutboxMessages / Notifications counts remain **5 / 5 / 5**; SQL/RabbitMQ container IDs and named volumes retained; `.env` hash unchanged, ignored, and untracked |

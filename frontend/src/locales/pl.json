@@ -8,7 +8,6 @@
   "shell": {
     "workspace": "Zarządzanie zamówieniami",
     "operations": "Obszar roboczy",
-    "edition": "Demonstracja lokalna",
     "note": "Zamówienia pod kontrolą."
   },
   "common": {

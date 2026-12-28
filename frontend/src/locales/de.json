@@ -8,7 +8,6 @@
   "shell": {
     "workspace": "Bestellverwaltung",
     "operations": "Arbeitsbereich",
-    "edition": "Lokale Demonstration",
     "note": "Bestellungen. Klar organisiert."
   },
   "common": {
