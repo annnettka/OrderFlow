@@ -1,20 +1,21 @@
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import { useTranslation } from 'react-i18next'
 export { OrdersPage } from '@/pages/orders-page'
 export { CreateOrderPage } from '@/pages/create-order-page'
 export { OrderDetailsPage } from '@/pages/order-details-page'
 
 export function NotFoundPage() {
+  const { t } = useTranslation()
   return (
-    <Card className="mx-auto max-w-lg space-y-5 p-10 text-center">
-      <h1 className="text-2xl font-semibold">Page not found</h1>
+    <div className="empty-state table-surface">
+      <h1 className="text-2xl font-semibold">{t('notFound.title')}</h1>
       <p className="text-sm leading-6 text-muted-foreground">
-        This address does not match an OrderFlow page.
+        {t('notFound.note')}
       </p>
       <Button asChild variant="outline">
-        <Link to="/">Back to dashboard</Link>
+        <Link to="/">{t('notFound.back')}</Link>
       </Button>
-    </Card>
+    </div>
   )
 }

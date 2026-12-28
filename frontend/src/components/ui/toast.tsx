@@ -1,8 +1,15 @@
+import * as m from 'motion/react-m'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
+import { useReducedMotion } from 'motion/react'
+import { useTranslation } from 'react-i18next'
+import { notificationMessage } from '@/lib/i18n'
+import { entrance } from '@/lib/motion'
+import { Icon } from '@/components/icon'
 import { ToastContext } from '@/lib/toast'
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
+  const reduced = useReducedMotion()
   const [notification, setNotification] = useState<{
     id: number
     message: string
@@ -21,23 +28,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div role="status" aria-live="polite" aria-atomic="true">
         {notification && (
-          <div
+          <m.div
             key={notification.id}
-            className="fixed right-4 bottom-4 z-50 flex max-w-sm items-center gap-4 rounded-xl border border-emerald-200 bg-card p-4 text-sm shadow-lg"
+            className="toast"
+            {...entrance(reduced, 0.16)}
           >
-            <span className="text-emerald-700" aria-hidden="true">
-              ✓
-            </span>
-            <span>{notification.message}</span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Dismiss notification"
+            <Icon name="check" />
+            <span>{notificationMessage(notification.message)}</span>
+            <button
+              className="toast-dismiss"
+              aria-label={t('a11y.dismiss')}
               onClick={() => setNotification(null)}
             >
-              ×
-            </Button>
-          </div>
+              <Icon name="close" width="16" height="16" />
+            </button>
+          </m.div>
         )}
       </div>
     </ToastContext>

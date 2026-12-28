@@ -5,10 +5,7 @@ export function Card({ className, ...props }: ComponentProps<'section'>) {
   return (
     <section
       data-slot="card"
-      className={cn(
-        'rounded-xl border border-border bg-card shadow-xs',
-        className,
-      )}
+      className={cn('rounded-xl border border-border bg-card', className)}
       {...props}
     />
   )
@@ -18,7 +15,7 @@ export function Skeleton({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       aria-hidden="true"
-      className={cn('animate-pulse rounded-md bg-muted', className)}
+      className={cn('motion-safe:animate-pulse rounded-md bg-muted', className)}
       {...props}
     />
   )

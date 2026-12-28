@@ -207,9 +207,7 @@ describe('orders workspace', () => {
         }),
       ).toBe(true),
     )
-    expect(
-      await screen.findByText('Ada', { selector: 'td' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('cell', { name: 'Ada' })).toBeInTheDocument()
   })
 })
 
@@ -251,7 +249,7 @@ describe('order creation', () => {
       'true',
     )
     expect(screen.getByLabelText('Total amount')).toHaveAccessibleDescription(
-      'Enter a positive amount with up to two decimal places.',
+      'Enter a positive amount with up to two decimal places. Use a dot as the decimal separator.',
     )
     expect(firstSummary).not.toBeInTheDocument()
     expect(

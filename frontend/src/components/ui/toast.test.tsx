@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/toast'
 import { useToast } from '@/lib/toast'
+import i18n from '@/lib/i18n'
 
 const message = 'Order created successfully.'
 
@@ -25,6 +26,22 @@ afterEach(() => {
 })
 
 describe('toast notifications', () => {
+  it('translates a visible notification without resetting its lifetime', async () => {
+    renderToast()
+    fireEvent.click(screen.getByRole('button', { name: 'Notify' }))
+    act(() => vi.advanceTimersByTime(5000))
+    await act(async () => {
+      await i18n.changeLanguage('fr')
+    })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Commande créée avec succès.',
+    )
+    expect(
+      screen.getByRole('button', { name: 'Fermer la notification' }),
+    ).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(1000))
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
   it('gives each identical notification a fresh six-second lifetime', () => {
     renderToast()
     fireEvent.click(screen.getByRole('button', { name: 'Notify' }))

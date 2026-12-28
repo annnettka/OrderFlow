@@ -11,6 +11,59 @@ namespace OrderFlow.IntegrationTests;
 public sealed class OrdersApiTests(MvpFixture fixture)
 {
     [DockerFact]
+    public async Task CurrencyAndInclusiveUtcDatesFilterTheEntireCollectionBeforePagination()
+    {
+        var connectionString = await fixture.CreateOrdersDatabaseAsync();
+        await using var database = MvpFixture.OrdersContext(connectionString);
+        var day = new DateTime(2026, 12, 5, 0, 0, 0, DateTimeKind.Utc);
+        database.Orders.AddRange(
+            Order.Create("Range Before", 1, "EUR", day.AddTicks(-1)),
+            Order.Create("Range Start", 2, "EUR", day),
+            Order.Create("Range End", 3, "EUR", day.AddDays(1).AddTicks(-1)),
+            Order.Create("Range Other Currency", 4, "USD", day.AddHours(12)),
+            Order.Create("Range After", 5, "EUR", day.AddDays(1)));
+        await database.SaveChangesAsync();
+        await using var factory = fixture.Api(connectionString);
+        using var client = factory.CreateClient();
+        const string query = "/api/orders?currency=eur&createdFrom=2026-12-05&createdTo=2026-12-05&sort=oldest&pageSize=1&search=Range&status=Pending";
+        var first = (await client.GetFromJsonAsync<PagedOrders>(query))!;
+        var second = (await client.GetFromJsonAsync<PagedOrders>(query + "&page=2"))!;
+        Assert.Equal(2, first.TotalCount);
+        Assert.Equal(2, first.TotalPages);
+        Assert.Equal("Range Start", Assert.Single(first.Items).CustomerName);
+        Assert.Equal("Range End", Assert.Single(second.Items).CustomerName);
+        Assert.True(first.HasNextPage);
+        Assert.True(second.HasPreviousPage);
+        Assert.Equal(3, (await client.GetFromJsonAsync<PagedOrders>("/api/orders?createdFrom=2026-12-05&createdTo=2026-12-05"))!.TotalCount);
+        Assert.Equal(4, (await client.GetFromJsonAsync<PagedOrders>("/api/orders?currency=EUR"))!.TotalCount);
+        Assert.Equal(5, (await client.GetFromJsonAsync<PagedOrders>("/api/orders?createdTo=9999-12-31"))!.TotalCount);
+        Assert.Equal(5, (await client.GetFromJsonAsync<PagedOrders>("/api/orders"))!.TotalCount);
+    }
+
+    [DockerFact]
+    public async Task InvalidCurrencyOrCalendarRangesReturnValidationProblemDetails()
+    {
+        var connectionString = await fixture.CreateOrdersDatabaseAsync();
+        await using var factory = fixture.Api(connectionString);
+        using var client = factory.CreateClient();
+        foreach (var query in new[]
+        {
+            "currency=EU", "currency=EURO", "currency=E1R", "currency=%20EUR%20",
+            "createdFrom=2026-02-30", "createdTo=not-a-date",
+            "createdFrom=2026-12-06&createdTo=2026-12-05"
+        })
+        {
+            using var response = await client.GetAsync("/api/orders?" + query);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").EnumerateObject().Any());
+        }
+        await using var database = MvpFixture.OrdersContext(connectionString);
+        Assert.Empty(await database.Orders.ToListAsync());
+    }
+
+    [DockerFact]
     public async Task CreateReturnsLocationAndRetrievablePersistedOrderWithExactMoney()
     {
         var connectionString = await fixture.CreateOrdersDatabaseAsync();

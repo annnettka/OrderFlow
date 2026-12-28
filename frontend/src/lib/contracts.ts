@@ -33,6 +33,9 @@ export interface OrderFilters {
   search: string
   status: OrderStatus | ''
   sort: 'newest' | 'oldest'
+  currency?: string
+  createdFrom?: string
+  createdTo?: string
 }
 
 export interface CreateOrderInput {

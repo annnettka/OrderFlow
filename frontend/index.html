@@ -9,6 +9,23 @@
       content="OrderFlow customer orders and asynchronous simulated notifications."
     />
     <title>OrderFlow</title>
+    <script>
+      try {
+        const mode = localStorage.getItem('orderflow.theme') || 'dark'
+        const theme =
+          mode === 'system'
+            ? matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light'
+            : mode === 'light'
+              ? 'light'
+              : 'dark'
+        document.documentElement.dataset.theme = theme
+        document.documentElement.style.colorScheme = theme
+      } catch {
+        document.documentElement.dataset.theme = 'dark'
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

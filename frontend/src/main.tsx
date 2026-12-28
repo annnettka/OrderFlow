@@ -5,6 +5,8 @@ import { BrowserRouter } from 'react-router-dom'
 import { App } from '@/App'
 import { createQueryClient } from '@/lib/query-client'
 import '@/styles.css'
+import '@/enterprise.css'
+import '@fontsource-variable/inter'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Application root is missing.')

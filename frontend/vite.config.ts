@@ -17,6 +17,36 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: { '/api': target, '/health': target },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'motion',
+                test: /node_modules[\\/](motion|motion-dom|motion-utils|framer-motion)[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'primitives',
+                test: /node_modules[\\/](@radix-ui|@floating-ui)[\\/]/,
+                priority: 10,
+              },
+              {
+                name: 'localization',
+                test: /node_modules[\\/](i18next|react-i18next)[\\/]/,
+                priority: 10,
+              },
+            ],
+          },
+        },
+      },
+    },
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],

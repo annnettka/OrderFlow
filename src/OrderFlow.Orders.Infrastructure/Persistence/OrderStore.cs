@@ -47,6 +47,24 @@ public sealed class OrderStore(OrdersDbContext database) : IOrderWriter, IOrderR
             query = query.Where(order => EF.Functions.Collate(order.CustomerName, "Latin1_General_100_CI_AI").Contains(search));
         }
 
+        if (!string.IsNullOrEmpty(request.Currency))
+        {
+            var currency = request.Currency.ToUpperInvariant();
+            query = query.Where(order => order.Currency == currency);
+        }
+        if (request.CreatedFrom is { } from)
+        {
+            var start = DateTime.SpecifyKind(from.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+            query = query.Where(order => order.CreatedAtUtc >= start);
+        }
+        // Inclusive UTC calendar dates, with an exclusive upper bound to retain index-friendly predicates.
+        // The maximum DateOnly needs no upper predicate: SQL datetime2 cannot exceed that date.
+        if (request.CreatedTo is { } to && to < DateOnly.MaxValue)
+        {
+            var end = DateTime.SpecifyKind(to.AddDays(1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+            query = query.Where(order => order.CreatedAtUtc < end);
+        }
+
         var total = await query.CountAsync(cancellationToken);
         var sorted = request.Sort == OrderSort.Oldest
             ? query.OrderBy(order => order.CreatedAtUtc).ThenBy(order => order.Id)

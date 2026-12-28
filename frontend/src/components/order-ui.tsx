@@ -1,10 +1,15 @@
+import * as m from 'motion/react-m'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { useReducedMotion } from 'motion/react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
-import { Card, Skeleton } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/card'
+import { Icon } from '@/components/icon'
 import type { Order, OrderStatus } from '@/lib/contracts'
+import { ApiError } from '@/lib/api'
 import { formatDate, formatMoney } from '@/lib/format'
-import { cn } from '@/lib/utils'
+import { entrance } from '@/lib/motion'
 
 export function PageHeader({
   title,
@@ -16,39 +21,23 @@ export function PageHeader({
   action?: ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {title}
-        </h1>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          {description}
-        </p>
+    <div className="page-header">
+      <div>
+        <h1>{title}</h1>
+        <p className="page-description">{description}</p>
       </div>
-      {action}
+      {action && <div className="page-header-action">{action}</div>}
     </div>
   )
 }
-
 export function StatusBadge({ status }: { status: OrderStatus }) {
+  const { t } = useTranslation()
   return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium',
-        {
-          Pending: 'border-amber-200 bg-amber-50 text-amber-800',
-          Processing: 'border-blue-200 bg-blue-50 text-blue-700',
-          Completed: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-          Cancelled: 'border-slate-200 bg-slate-100 text-slate-600',
-        }[status],
-      )}
-    >
-      <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-      {status}
+    <span className="status-label" data-status={status}>
+      {t(`status.${status}`)}
     </span>
   )
 }
-
 export function ErrorState({
   title,
   error,
@@ -58,28 +47,40 @@ export function ErrorState({
   error: Error
   retry?: () => void
 }) {
+  const { t, i18n } = useTranslation()
+  let message = error.message
+  if (i18n.language !== 'en') {
+    const key =
+      error instanceof ApiError && error.status === 0
+        ? 'errors.network'
+        : error instanceof ApiError && error.status === 502
+          ? 'errors.response'
+          : 'errors.request'
+    message = t(key)
+  }
   return (
-    <div
-      role="alert"
-      className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-6"
-    >
-      <h2 className="font-semibold text-red-900">{title}</h2>
-      <p className="text-sm text-red-800">{error.message}</p>
+    <div role="alert" className="error-state">
+      <h2>{title}</h2>
+      <p>{message}</p>
       {retry && (
-        <Button variant="outline" onClick={retry}>
-          Try again
+        <Button variant="outline" className="mt-4" onClick={retry}>
+          {t('common.retry')}
         </Button>
       )}
     </div>
   )
 }
-
 export function OrdersLoading() {
+  const { t } = useTranslation()
   return (
-    <div role="status" aria-label="Loading orders" className="space-y-5 p-6">
-      <span className="sr-only">Loading orders…</span>
-      {Array.from({ length: 4 }, (_, index) => (
-        <div key={index} className="flex gap-5">
+    <div
+      role="status"
+      aria-label={t('loading.orders')}
+      className="space-y-6 p-6"
+    >
+      <span className="sr-only">{t('loading.orders')}…</span>
+      {[0, 1, 2, 3].map((index) => (
+        <div key={index} className="flex gap-6">
           <Skeleton className="h-5 w-24" />
           <Skeleton className="h-5 flex-1" />
           <Skeleton className="h-5 w-20" />
@@ -88,114 +89,113 @@ export function OrdersLoading() {
     </div>
   )
 }
-
 export function OrdersTable({ items }: { items: Order[] }) {
+  const { t } = useTranslation()
+  const reduced = useReducedMotion()
   return (
-    <div className="overflow-x-auto">
-      <table
-        aria-label="Orders"
-        className="w-full min-w-[820px] text-left text-sm"
-      >
-        <thead className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
-          <tr>
-            {[
-              'Order ID',
-              'Customer',
-              'Total amount',
-              'Currency',
-              'Status',
-              'Created (UTC)',
-              '',
-            ].map((heading) => (
-              <th key={heading} scope="col" className="px-5 py-3.5">
-                {heading || <span className="sr-only">Actions</span>}
-              </th>
-            ))}
+    <div className="table-surface">
+      <table className="orders-table" aria-label={t('nav.orders')} role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            {['customer', 'id', 'amount', 'status', 'created', 'actions'].map(
+              (key) => (
+                <th
+                  key={key}
+                  scope="col"
+                  role="columnheader"
+                  className={key === 'amount' ? 'amount' : undefined}
+                >
+                  {key === 'actions' ? (
+                    <span className="sr-only">{t('common.actions')}</span>
+                  ) : (
+                    t(`common.${key}`)
+                  )}
+                </th>
+              ),
+            )}
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody role="rowgroup">
           {items.map((order) => (
-            <tr key={order.id} className="transition-colors hover:bg-muted/30">
-              <td className="px-5 py-4 font-mono text-xs" title={order.id}>
-                {order.id.slice(0, 8)}
-              </td>
-              <td
-                className="max-w-56 truncate px-5 py-4 font-medium"
-                title={order.customerName}
-              >
+            <m.tr key={order.id} role="row" {...entrance(reduced, 0.18)}>
+              <td role="cell" className="customer">
                 {order.customerName}
               </td>
-              <td className="px-5 py-4 font-medium whitespace-nowrap tabular-nums">
-                {formatMoney(order.totalAmount, order.currency)}
+              <td role="cell" className="order-id" title={order.id}>
+                {order.id.slice(0, 8)}
               </td>
-              <td className="px-5 py-4 text-muted-foreground">
-                {order.currency}
+              <td role="cell" className="amount">
+                <span>{formatMoney(order.totalAmount, order.currency)}</span>
+                <small className="amount-currency">{order.currency}</small>
               </td>
-              <td className="px-5 py-4">
+              <td role="cell" className="status-cell">
                 <StatusBadge status={order.status} />
               </td>
-              <td className="px-5 py-4 whitespace-nowrap text-muted-foreground">
-                {formatDate(order.createdAtUtc)}
+              <td role="cell" className="date">
+                <time dateTime={order.createdAtUtc}>
+                  {formatDate(order.createdAtUtc)}
+                </time>
+                <span className="mobile-date-zone" aria-hidden="true">
+                  {' '}
+                  UTC
+                </span>
               </td>
-              <td className="px-5 py-4 text-right">
+              <td role="cell" className="row-action">
                 <Link
-                  className="font-medium whitespace-nowrap text-primary underline-offset-4 hover:underline"
                   to={`/orders/${order.id}`}
-                  aria-label={`View order ${order.id.slice(0, 8)}`}
+                  className="order-action"
+                  aria-label={t('a11y.viewOrder', { id: order.id.slice(0, 8) })}
+                  title={t('common.view')}
                 >
-                  View order <span aria-hidden="true">↗</span>
+                  <Icon name="arrow" />
                 </Link>
               </td>
-            </tr>
+            </m.tr>
           ))}
         </tbody>
       </table>
     </div>
   )
 }
-
 export function EmptyOrders({ filtered = false }: { filtered?: boolean }) {
+  const { t } = useTranslation()
+  const reduced = useReducedMotion()
   return (
-    <div className="space-y-3 px-6 py-14 text-center">
-      <div
-        aria-hidden="true"
-        className="mx-auto mb-4 flex size-12 items-center justify-center rounded-xl bg-muted text-xl"
-      >
-        ▤
+    <m.div className="empty-state" {...entrance(reduced)}>
+      <div className="empty-icon" aria-hidden="true">
+        <Icon name="orders" />
       </div>
-      <h2 className="font-semibold">
-        {filtered ? 'No matching orders' : 'Your orders start here'}
-      </h2>
-      <p className="mx-auto max-w-sm text-sm leading-6 text-muted-foreground">
-        {filtered
-          ? 'Try another customer name or status, or clear the filters.'
-          : 'Create your first order to start keeping track of customer orders in one place.'}
-      </p>
+      <h2>{t(filtered ? 'empty.filtered' : 'empty.first')}</h2>
+      <p>{t(filtered ? 'empty.filteredNote' : 'empty.firstNote')}</p>
       {!filtered && (
-        <Button asChild className="mt-3">
-          <Link to="/orders/new">Create your first order</Link>
+        <Button asChild>
+          <Link to="/orders/new">{t('empty.action')}</Link>
         </Button>
       )}
-    </div>
+    </m.div>
   )
 }
-
 export function Metric({
   label,
   value,
   description,
+  icon,
 }: {
   label: string
   value: ReactNode
   description: string
+  icon: 'orders' | 'clock' | 'progress' | 'check' | 'close'
 }) {
   return (
-    <Card className="space-y-3 p-6">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <div className="text-3xl font-semibold tracking-tight tabular-nums">
-        {value}
-      </div>
-      <p className="text-xs text-muted-foreground">{description}</p>
-    </Card>
+    <div className="metric">
+      <p className="metric-label">
+        {label}
+        <span className="metric-icon">
+          <Icon name={icon} />
+        </span>
+      </p>
+      <div className="metric-value">{value}</div>
+      <p className="metric-note">{description}</p>
+    </div>
   )
 }

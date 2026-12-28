@@ -1,36 +1,67 @@
 # OrderFlow
 
-A functional, event-driven order processing MVP built with .NET 10, SQL Server, RabbitMQ, and React 19. Create and browse customer orders while an independent worker records simulated notifications asynchronously.
+A functional, event-driven order processing MVP built with .NET 10, SQL Server, RabbitMQ, and React 19. Create, find, organize, and export customer orders while an independent worker records simulated notifications asynchronously.
 
-**Local portfolio demonstration.** Notifications are durable simulation records; no email or SMS is sent. Do not expose this application publicly without authentication, authorization, TLS, managed secrets, and deployment security. Commit `16926e6` passed [GitHub Actions CI](https://github.com/annnettka/OrderFlow/actions/runs/52040242163). That historical run does not verify the subsequent release-polishing patch.
+**Local portfolio demonstration.** Notifications are durable simulation records; no email or SMS is sent. Do not expose this application publicly without authentication, authorization, TLS, managed secrets, and deployment security. Commit `16926e6` passed [GitHub Actions CI](https://github.com/annnettka/OrderFlow/actions/runs/52040242163). That historical run does not verify subsequent changes or this frontend redesign.
 
 ## Implemented features
 
 - Create orders with normalized customer names/currencies, exact decimal amounts, UTC timestamps, and Pending status.
-- Browse and view orders with pagination, customer-name search, status filtering, and deterministic creation-date sorting.
+- Query the entire order collection by customer name, status, currency, and inclusive UTC date range, with stable creation-date sorting and numbered pagination.
 - Commit each new order and its versioned `OrderCreated` event atomically in SQL Server.
 - Dispatch leased outbox batches with persistent RabbitMQ messages, publisher confirmations, bounded exponential backoff, and crash recovery.
 - Consume events independently with manual acknowledgements, delayed retry queues, a DLQ, and durable idempotency.
-- Manage orders through a responsive workspace with a real-data dashboard, table controls, validated creation form, detail pages, accessible states, and success toasts.
+- Use a dark enterprise workspace with real order-count widgets, interactive status distribution, recent orders, system availability, accessible forms, and success notifications.
+- Choose Dark (default), Light, or System appearance, with persisted preferences and reduced-motion theme transitions.
+- Configure columns, table density, and page size; group or select the current page, copy selected IDs, and export selected orders safely to CSV.
+- Save, apply, rename, delete, and favorite personal filter/sort views locally in the browser, alongside predefined status views.
+- Switch instantly between English, Ukrainian, German, Polish, Spanish, and French, with exact locale-aware money formatting and reduced-motion support.
 - Run the five normal Compose services with explicit migrations, persistent infrastructure volumes, and health checks.
 
 There are no update/delete endpoints, automatic status transitions, real notification delivery, payments, or authentication. See [architecture decisions](docs/architecture.md) and [verified local results](docs/verification.md).
 
-The MVP baseline at `16926e6` passed **47 backend tests** (23 unit, 24 integration; 0 failed, 0 skipped) and **25 frontend tests**, with three application images built and five healthy Compose services. The API-to-outbox-to-worker flow and browser order creation were verified locally. Separate results for the release-polishing patch are recorded in [verification.md](docs/verification.md).
+The MVP baseline at `16926e6` passed **47 backend tests** (23 unit, 24 integration; 0 failed, 0 skipped) and **25 frontend tests**, with three application images built and five healthy Compose services. The current workspace passed **114 frontend tests** and **49 backend tests** (23 unit, 26 integration with real Testcontainers), with **0 failed and 0 skipped**. Separate historical and current local results are recorded in [verification.md](docs/verification.md).
 
 ## Screenshots
 
-Captured from the actual running application using explicitly labeled verification orders.
+Captured after visual review of the production frontend at http://localhost:13000, using its actual backend and existing orders. Desktop images are 1440x1000; mobile images use the browser's native 375x812 phone capture. The layout matrix separately covers 320–1920px in both themes and all six languages. Creation screenshots show an unsubmitted draft; details show the previously persisted `Swiss redesign verification` order. This workspace revision made no business writes.
 
-![Orders workspace](docs/screenshots/orders.jpg)
+![Desktop operational dashboard](docs/screenshots/desktop-dashboard.jpg)
 
-[Dashboard](docs/screenshots/dashboard.jpg) · [Create Order](docs/screenshots/create-order.jpg) · [Order Details](docs/screenshots/order-details.jpg) · [Mobile form](docs/screenshots/mobile-create-order.jpg)
+| Page | Dark desktop | Light desktop | Dark mobile | Light mobile |
+| --- | --- | --- | --- | --- |
+| Dashboard | [View](docs/screenshots/desktop-dashboard.jpg) | [View](docs/screenshots/light-desktop-dashboard.jpg) | [View](docs/screenshots/mobile-dashboard.jpg) | [View](docs/screenshots/light-mobile-dashboard.jpg) |
+| Orders | [View](docs/screenshots/desktop-orders.jpg) | [View](docs/screenshots/light-desktop-orders.jpg) | [View](docs/screenshots/mobile-orders.jpg) | [View](docs/screenshots/light-mobile-orders.jpg) |
+| Create Order | [View](docs/screenshots/desktop-create-order.jpg) | [View](docs/screenshots/light-desktop-create-order.jpg) | [View](docs/screenshots/mobile-create-order.jpg) | [View](docs/screenshots/light-mobile-create-order.jpg) |
+| Order Details | [View](docs/screenshots/desktop-order-details.jpg) | [View](docs/screenshots/light-desktop-order-details.jpg) | [View](docs/screenshots/mobile-order-details.jpg) | [View](docs/screenshots/light-mobile-order-details.jpg) |
+
+[Advanced workspace](docs/screenshots/advanced-workspace.jpg) · [Light workspace](docs/screenshots/light-advanced-workspace.jpg) · [Filter drawer](docs/screenshots/filters-drawer.jpg) · [Saved views](docs/screenshots/saved-views.jpg) · [View manager](docs/screenshots/view-manager.jpg) · [Theme selector](docs/screenshots/theme-selector.jpg) · [Language selector](docs/screenshots/language-selector.jpg)
 
 ## Technology stack
 
-.NET 10 / C#, ASP.NET Core Web API and Worker Service, EF Core, SQL Server 2022, RabbitMQ Client 7, FluentValidation, OpenAPI/Swagger; React 19, strict TypeScript, Vite, React Router, TanStack Query, Tailwind CSS 4, source-owned shadcn/ui components; xUnit, WebApplicationFactory, Testcontainers, Vitest, React Testing Library; Docker Compose and GitHub Actions.
+.NET 10 / C#, ASP.NET Core Web API and Worker Service, EF Core, SQL Server 2022, RabbitMQ Client 7, FluentValidation, OpenAPI/Swagger; React 19, strict TypeScript, Vite, React Router, TanStack Query, Tailwind CSS 4, source-owned shadcn/ui with Radix primitives, Motion for React, i18next/react-i18next, locally bundled Inter Variable; xUnit, WebApplicationFactory, Testcontainers, Vitest, React Testing Library; Docker Compose and GitHub Actions.
 
 NuGet versions are centralized in `Directory.Packages.props`; NuGet/npm lockfiles are preserved. The explicit PKCS transitive pin avoids an affected SQL Client dependency ([Microsoft advisory](https://github.com/advisories/GHSA-846f-f764-76mx)).
+
+## Interface and languages
+
+Dark is the default: charcoal surfaces, amber actions, readable typography, and restrained 8–12px corners. Light has its own neutral surfaces and darker accent/text palette. The accessible appearance menu also offers System, which follows OS changes while selected. Preferences persist when browser storage is available; storage failures are announced. Semantic tokens style every page, menu, dialog, and notification.
+
+The dashboard reports total, Pending, Processing, Completed, and Cancelled counts from real API queries. Cards and status-distribution links open the matching order collection. Recent orders and SQL Server/RabbitMQ readiness use live responses. No revenue, historical trends, or combined-currency financial totals are invented. An incomplete set of status counts does not produce a misleading chart.
+
+Orders combine URL-backed global search/status/currency/date filters, sorting, removable chips, reset, numbered pages, and configurable page size. The frontend starts at 10 rows; the API's existing default remains 20. Column visibility, Comfortable (56px) / Compact (44px) density, and optional status/currency grouping persist separately. Group counts and selections apply **only to the current page**, as the UI states. Selection clears when query/page scope changes. Customer links and row actions open real order details. Mobile retains a semantic table with a labeled horizontal scroller; recent-order dashboard rows reflow into cards.
+
+Personal views store filters, sorting, and page size in this browser only, returning to page 1 when applied. Save up to 25 named views, rename/delete them, mark favorites, or return to the default/status presets. There are no shared or server-synchronized views. Theme, language, table settings, and views use the local keys `orderflow.theme`, `orderflow.language`, `orderflow.table.v1`, and `orderflow.views.v1`.
+
+Copy exports the selected full order IDs. CSV exports only selected page rows, with localized headings, quoted cells, a UTF-8 BOM, escaped quotes/newlines, and spreadsheet formula-prefix neutralization. Amounts remain exact decimal strings, statuses retain API enum values, and timestamps retain ISO UTC values. The currency column remains separate in CSV, irrespective of table visibility. Clipboard failures produce an accessible error; a bounded Clipboard API attempt has a selection-copy fallback.
+
+Desktop navigation can collapse; mobile navigation and filter/view dialogs manage focus. Form validation focuses the first invalid field, announces an error summary, and preserves field descriptions. Leaving a pending form allows its submission to finish, while an inactive initiating form cannot redirect the user later. Cache invalidation still completes.
+
+Supported languages: **English (en), Українська (uk), Deutsch (de), Polski (pl), Español (es), Français (fr)**. English is the default and fallback. The language menu changes labels, validation, statuses, notifications, dates, numbers, and currency presentation without reloading or resetting form values, filters, or routes. Preferences are saved locally when storage is available, and the document language updates immediately. Translation resources live in `frontend/src/locales/`.
+
+Monetary strings retain every digit using BigInt-assisted Intl formatting; monetary values are never converted through JavaScript floating point. Inputs continue to use a dot as the decimal separator, with localized guidance. Timestamps remain UTC. Motion uses subtle 140–260ms transitions and respects `prefers-reduced-motion`; data refetches do not replay whole-page entrances. The Inter font is self-hosted from the Fontsource package under the [SIL Open Font License](frontend/public/fonts/OFL.txt), with a system fallback. No external font service is required.
+
+See [frontend design documentation](docs/frontend-design.md) for tokens, architecture, verification, and known limits.
 
 ## Architecture
 
@@ -116,9 +147,12 @@ Messages carry a GUID MessageId equal to EventId, a correlation identifier (32-h
 
 Collection parameters: `page` (1..1,000,000; default 1), `pageSize` (1..100; default 20), `status` (Pending/Processing/Completed/Cancelled), `search` (up to 200 characters), `sort` (newest/oldest; default newest). Sorting uses CreatedAtUtc and then Id ascending as a stable tie breaker. Search is a case/accent-insensitive customer-name substring match.
 
+Optional, backward-compatible parameters: `currency` (three ASCII letters, case-insensitive input), `createdFrom`, and `createdTo` (valid `YYYY-MM-DD` UTC calendar dates). Both dates are inclusive; either bound may be omitted. Reversed ranges, malformed dates, and invalid currency shapes return 400 ProblemDetails. All predicates run in SQL **before counting and pagination**, including combined filters. Currency shape validation does not imply ISO catalog membership. These additions require no migrations or new endpoints.
+
 ```sh
 curl -i http://localhost:8080/api/orders -H "Content-Type: application/json" -d '{"customerName":"Example Customer","totalAmount":"125.50","currency":"USD"}'
 curl "http://localhost:8080/api/orders?page=1&pageSize=10&status=Pending&search=Example&sort=newest"
+curl "http://localhost:8080/api/orders?currency=EUR&createdFrom=2026-12-01&createdTo=2026-12-31&pageSize=10"
 curl "http://localhost:8080/api/orders/<order-id>"
 ```
 
@@ -167,7 +201,8 @@ src/
 frontend/src/
   components/                         Layout, table, states, source-owned UI components
   pages/                              Dashboard, orders, creation, details
-  lib/                                HTTP contracts/client, query keys, validation, exact money formatting
+  lib/                                HTTP client, queries, validation, formatting, localization, motion
+  locales/                            Structured en/uk/de/pl/es/fr translation catalogs
   test/                               Test setup; test fixtures stay out of application code
 tests/OrderFlow.UnitTests/             Domain, application, contracts, architecture
 tests/OrderFlow.IntegrationTests/      HTTP + real SQL Server/RabbitMQ reliability tests
@@ -283,14 +318,15 @@ npm test
 npm run build
 ```
 
-Tests cover domain/application validation, HTTP contracts and exact decimals, pagination/search/filter/sort, SQL constraints and rollback, outbox leases/confirmation/failure recovery, duplicates and worker restart, delayed retries, DLQ/malformed events, UI loading/errors, form submission/server validation, query cache invalidation, and exact money display. Release-polishing regressions also cover leaving a pending submission without a late redirect, invalid-field focus and error announcements, repeated toast announcements/timeouts, malformed readiness values, and invalid UTC timestamps.
+Tests cover domain/application validation, HTTP contracts and exact decimals, pagination/search/filter/sort, SQL constraints and rollback, outbox leases/confirmation/failure recovery, duplicates and worker restart, delayed retries, DLQ/malformed events, UI loading/errors, form submission/server validation, query cache invalidation, and exact money display. Release-polishing regressions cover leaving a pending submission without a late redirect, invalid-field focus/announcements, repeated toast events/timeouts, malformed readiness, and invalid UTC timestamps. Six-language localization, keyboard/reduced-motion behavior, and real/empty/incomplete dashboard data remain covered. Workspace regressions add theme persistence/System changes, global currency/date query construction and validation, saved-view CRUD/favorites/storage failures, page-scoped selection, grouping/columns/density, copying, and safe exact CSV export. New real-SQL API cases verify inclusive midnight boundaries, combined currency/date filters before pagination, and 400 validation responses.
 
-GitHub Actions performs locked restore, Release build, all backend container tests, frontend checks, and a separate Compose image build/migration/runtime smoke test. It does not deploy. [Run 52040242163](https://github.com/annnettka/OrderFlow/actions/runs/52040242163) passed all three jobs for commit `16926e6`. The release-polishing patch has separate local verification in [docs/verification.md](docs/verification.md); no hosted CI result is claimed for the uncommitted patch.
+GitHub Actions performs locked restore, Release build, all backend container tests, frontend checks, and a separate Compose image build/migration/runtime smoke test. It does not deploy. [Run 52040242163](https://github.com/annnettka/OrderFlow/actions/runs/52040242163) passed all three jobs for commit `16926e6`. Separate local verification is recorded in [docs/verification.md](docs/verification.md); no hosted CI result is claimed for this uncommitted workspace revision.
 
 ## Known limits and next increments
 
 - Local-only security configuration: SQL Server Developer edition, shared local administrative credentials, trusted local SQL certificate, and HTTP. Use separate limited service principals and secure deployment configuration before any public hosting.
 - Notifications are simulated records only. Order statuses remain Pending after creation; no lifecycle transitions, updates, deletion, or real email/SMS are implemented.
+- Personal views and UI preferences belong to one browser; clearing its storage removes them. No accounts, shared views, or server synchronization exist. Selection, CSV export, and grouping cover the current page; global filters and dashboard counts query the full collection.
 - At-least-once messages can duplicate. HTTP POST request idempotency, automated outbox/DLQ recovery, record retention, and end-to-end delivery monitoring are future work.
 - Read queries use projections and indexes; arbitrary substring search still scans candidate names. Offset pages can shift as new orders arrive and count/items are separate read statements. Keyset pagination/full-text search are future scale improvements.
 - One SQL Server and one RabbitMQ node are provided; this is not a high-availability deployment or a load-tested capacity claim. Each publish uses a dedicated confirmed channel for simple ownership rather than maximum throughput.

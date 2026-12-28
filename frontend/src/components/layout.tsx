@@ -1,115 +1,210 @@
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import * as m from 'motion/react-m'
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
+import { Link, useLocation, useOutlet } from 'react-router-dom'
+import * as Dialog from '@radix-ui/react-dialog'
+import { AnimatePresence, useReducedMotion } from 'motion/react'
+import { useTranslation } from 'react-i18next'
 import { useReadiness } from '@/lib/order-queries'
-import { cn } from '@/lib/utils'
+import { entrance, motionTiming } from '@/lib/motion'
+import { LanguageSelector } from '@/components/language-selector'
+import { Icon } from '@/components/icon'
+import { ThemeSelector } from '@/components/theme-selector'
 
 export function Layout() {
   const { pathname } = useLocation()
+  const outlet = useOutlet()
+  const { t } = useTranslation()
   const readiness = useReadiness()
   const ready = readiness.data?.status === 'Healthy' && !readiness.isError
-  return (
-    <div className="min-h-screen bg-background text-foreground">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-card focus:p-4"
-      >
-        Skip to content
-      </a>
-      <aside className="border-b border-border bg-card lg:fixed lg:inset-y-0 lg:left-0 lg:z-20 lg:flex lg:w-60 lg:flex-col lg:border-r lg:border-b-0">
-        <div className="px-5 py-5 lg:px-7 lg:py-8">
-          <NavLink
-            to="/"
-            className="inline-flex items-center gap-3 text-lg font-semibold tracking-tight"
-          >
-            <span
-              aria-hidden="true"
-              className="flex size-9 items-center justify-center rounded-lg bg-primary text-xs font-bold tracking-normal text-primary-foreground"
-            >
-              OF
-            </span>
-            OrderFlow
-          </NavLink>
-        </div>
-        <div className="px-4 pb-4 lg:pt-3">
-          <p className="mb-3 hidden px-3 text-[10px] font-semibold tracking-widest text-muted-foreground uppercase lg:block">
-            Workspace
-          </p>
-          <nav
-            aria-label="Main navigation"
-            className="flex gap-1 overflow-x-auto lg:flex-col"
-          >
-            {[
-              { to: '/', label: 'Dashboard', symbol: '◫' },
-              { to: '/orders', label: 'Orders', symbol: '▤' },
-              { to: '/orders/new', label: 'Create Order', symbol: '+' },
-            ].map(({ to, label, symbol }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={to !== '/orders'}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm whitespace-nowrap transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
-                    isActive &&
-                      !(to === '/orders' && pathname === '/orders/new')
-                      ? 'bg-primary/8 font-medium text-primary'
-                      : 'text-muted-foreground',
-                  )
-                }
-              >
-                <span
-                  className="hidden w-4 text-center text-base lg:inline"
-                  aria-hidden="true"
-                >
-                  {symbol}
-                </span>
-                {label}
-              </NavLink>
-            ))}
-          </nav>
-        </div>
-        <div className="mt-auto hidden border-t border-border px-7 py-6 lg:block">
-          <p className="text-xs font-medium">Order operations</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            One workspace for every order.
-          </p>
-        </div>
-      </aside>
-      <div className="lg:pl-60">
-        <header className="flex min-h-18 flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-4 lg:px-9">
-          <p className="text-sm text-muted-foreground">
-            Workspace{' '}
-            <span aria-hidden="true" className="px-2">
-              /
-            </span>
-            <span className="font-medium text-foreground">
-              Order management
-            </span>
-          </p>
-          <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-            <span
-              className={cn(
-                'size-1.5 rounded-full',
-                readiness.isPending
-                  ? 'bg-slate-400'
-                  : ready
-                    ? 'bg-emerald-500'
-                    : 'bg-amber-500',
-              )}
+  const [collapsed, setCollapsed] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const reduced = useReducedMotion()
+  const current =
+    pathname === '/'
+      ? 'nav.dashboard'
+      : pathname === '/orders/new'
+        ? 'nav.create'
+        : 'nav.orders'
+  const pageTitle =
+    pathname.startsWith('/orders/') && pathname !== '/orders/new'
+      ? 'details.title'
+      : current
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+  useEffect(() => {
+    document.title = `${t(pageTitle)} — OrderFlow`
+  }, [pageTitle, t])
+  const navigation = (compact = false, mobile = false) => (
+    <nav className="main-nav" aria-label={t('nav.main')}>
+      {(
+        [
+          { to: '/', key: 'nav.dashboard', icon: 'grid' },
+          { to: '/orders', key: 'nav.orders', icon: 'orders' },
+          { to: '/orders/new', key: 'nav.create', icon: 'plus' },
+        ] as const
+      ).map((item) => (
+        <Link
+          key={item.to}
+          to={item.to}
+          className="nav-link"
+          aria-current={current === item.key ? 'page' : undefined}
+          title={compact ? t(item.key) : undefined}
+          onClick={() => setMobileOpen(false)}
+        >
+          {current === item.key && (
+            <m.span
+              className="navigation-indicator"
+              layoutId={mobile ? 'mobile-navigation' : 'desktop-navigation'}
+              transition={{ duration: reduced ? 0 : motionTiming.standard }}
               aria-hidden="true"
             />
-            {readiness.isPending
-              ? 'Checking API…'
-              : ready
-                ? 'API available'
-                : 'API unavailable'}
+          )}
+          <Icon name={item.icon} />
+          <span className={compact ? 'sr-only' : ''}>{t(item.key)}</span>
+        </Link>
+      ))}
+    </nav>
+  )
+  const brand = (compact = false) => (
+    <Link
+      to="/"
+      className="wordmark"
+      aria-label="OrderFlow"
+      onClick={() => setMobileOpen(false)}
+    >
+      {compact ? 'OF' : 'OrderFlow'}
+      <span>.</span>
+    </Link>
+  )
+  return (
+    <div
+      className="shell"
+      data-reduced-motion={Boolean(reduced)}
+      style={
+        { '--sidebar-width': collapsed ? '80px' : undefined } as CSSProperties
+      }
+    >
+      <a href="#main" className="skip-link">
+        {t('a11y.skip')}
+      </a>
+      <m.aside
+        className="sidebar"
+        data-collapsed={collapsed}
+        animate={{ width: collapsed ? 80 : 'var(--sidebar-width)' }}
+        transition={{ duration: reduced ? 0 : motionTiming.standard }}
+      >
+        <div className="brand-area">{brand(collapsed)}</div>
+        {navigation(collapsed)}
+        <div className="sidebar-footer">
+          {!collapsed && (
+            <span className="demo-label">{t('shell.edition')}</span>
+          )}
+          <button
+            className="collapse-button"
+            onClick={() => setCollapsed(!collapsed)}
+            aria-label={t(collapsed ? 'a11y.expand' : 'a11y.collapse')}
+          >
+            <Icon
+              name="chevron"
+              style={{ transform: collapsed ? undefined : 'rotate(180deg)' }}
+            />
+          </button>
+        </div>
+      </m.aside>
+      <div className="shell-body">
+        <header className="topbar">
+          <div className="topbar-left">
+            <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
+              <Dialog.Trigger asChild>
+                <button className="mobile-toggle" aria-label={t('a11y.menu')}>
+                  <Icon name="menu" />
+                </button>
+              </Dialog.Trigger>
+              <AnimatePresence>
+                {mobileOpen && (
+                  <Dialog.Portal forceMount>
+                    <Dialog.Overlay forceMount asChild>
+                      <m.div
+                        className="mobile-overlay"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: reduced ? 0 : 0.18 }}
+                      />
+                    </Dialog.Overlay>
+                    <Dialog.Content forceMount asChild>
+                      <m.div
+                        className="mobile-panel"
+                        initial={reduced ? false : { x: -20, opacity: 0 }}
+                        animate={{ x: 0, opacity: 1 }}
+                        exit={{ x: reduced ? 0 : -16, opacity: 0 }}
+                        transition={{ duration: reduced ? 0 : 0.2 }}
+                      >
+                        <div className="mobile-panel-header">
+                          {brand()}
+                          <Dialog.Close asChild>
+                            <button
+                              className="collapse-button"
+                              aria-label={t('common.close')}
+                            >
+                              <Icon name="close" />
+                            </button>
+                          </Dialog.Close>
+                        </div>
+                        <Dialog.Title className="sr-only">
+                          {t('shell.operations')}
+                        </Dialog.Title>
+                        <Dialog.Description className="sr-only">
+                          {t('nav.main')}
+                        </Dialog.Description>
+                        {navigation(false, true)}
+                        <p className="mobile-edition">{t('shell.edition')}</p>
+                      </m.div>
+                    </Dialog.Content>
+                  </Dialog.Portal>
+                )}
+              </AnimatePresence>
+            </Dialog.Root>
+            <div className="breadcrumb">
+              <strong>{t(pageTitle)}</strong>
+            </div>
+          </div>
+          <div className="topbar-actions">
+            <div className="health-indicator" role="status">
+              <span
+                className="health-dot"
+                data-ready={ready}
+                aria-hidden="true"
+              />
+              <span className="health-text" aria-hidden="true">
+                {t(
+                  readiness.isPending
+                    ? 'health.checkingApi'
+                    : ready
+                      ? 'health.apiAvailable'
+                      : 'health.apiUnavailable',
+                )}
+              </span>
+              <span className="sr-only">
+                {t(
+                  readiness.isPending
+                    ? 'health.checkingApi'
+                    : ready
+                      ? 'health.apiAvailable'
+                      : 'health.apiUnavailable',
+                )}
+              </span>
+            </div>
+            <ThemeSelector />
+            <LanguageSelector />
           </div>
         </header>
-        <main
-          id="main"
-          tabIndex={-1}
-          className="mx-auto max-w-[1440px] px-5 py-8 sm:px-6 lg:px-9 lg:py-9"
-        >
-          <Outlet />
+        <main id="main" tabIndex={-1} className="workspace">
+          {/* Incoming transitions only: departing forms unmount immediately, preserving mutation navigation safety. */}
+          <m.div key={pathname} {...entrance(reduced, motionTiming.page)}>
+            {outlet}
+          </m.div>
         </main>
       </div>
     </div>
